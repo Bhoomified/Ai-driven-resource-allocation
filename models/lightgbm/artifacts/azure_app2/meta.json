@@ -1,0 +1,47 @@
+{
+  "features": [
+    "lag0",
+    "lag1",
+    "lag2",
+    "lag3",
+    "lag4",
+    "lag5",
+    "lag6",
+    "lag7",
+    "lag8",
+    "lag9",
+    "lag14",
+    "lag29",
+    "lag59",
+    "std15",
+    "max15",
+    "std60",
+    "max60",
+    "trend15",
+    "log_level",
+    "h",
+    "mod_sin",
+    "mod_cos",
+    "dow",
+    "same_min_yday"
+  ],
+  "params": {
+    "n_estimators": 600,
+    "learning_rate": 0.05,
+    "num_leaves": 31,
+    "min_child_samples": 50,
+    "subsample": 0.8,
+    "subsample_freq": 1,
+    "colsample_bytree": 0.8,
+    "verbose": -1
+  },
+  "horizon": 10,
+  "quantiles": [
+    0.1,
+    0.5,
+    0.75,
+    0.9,
+    0.95,
+    0.98
+  ]
+}
