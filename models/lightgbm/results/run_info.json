@@ -1,0 +1,17 @@
+{
+  "member": "Sanket U",
+  "branch": "model/lightgbm",
+  "date": "2026-12-02",
+  "hardware": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+  "params": {
+    "n_estimators": 600,
+    "learning_rate": 0.05,
+    "num_leaves": 31,
+    "min_child_samples": 50,
+    "subsample": 0.8,
+    "subsample_freq": 1,
+    "colsample_bytree": 0.8,
+    "verbose": -1
+  },
+  "quick": false
+}
