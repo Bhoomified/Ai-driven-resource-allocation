@@ -1,17 +1,10 @@
-# Python cache files
+# raw downloads are large; processed per-minute CSVs (a few MB) ARE committed
+data/raw/
 __pycache__/
-*.py[cod]
-
-# Virtual environments
-.venv/
-venv/
-
-# Jupyter temporary files
+*.pyc
 .ipynb_checkpoints/
-
-# Operating system files
+.pytest_cache/
+.venv/
+.env
+results/forecasts/*_full.parquet
 .DS_Store
-Thumbs.db
-
-# Temporary files
-*.log
