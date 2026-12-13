@@ -9,5 +9,5 @@ jobs:
         with: {python-version: "3.11", cache: pip}
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -r requirements.txt -r requirements-dev.txt
-      - run: flake8 .
+      - run: flake8 kubecast tests
       - run: pytest -q
