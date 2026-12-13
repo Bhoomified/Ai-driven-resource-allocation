@@ -1,0 +1,12 @@
+{
+  "member": "Bhoomi B (110)",
+  "phase": 2,
+  "date": "2026-12-13",
+  "quick": false,
+  "q_best": {
+    "alpha": 0.05,
+    "change_cost": 2.0,
+    "episodes": 150.0,
+    "rel_to_newsvendor": 0.029005354714185305
+  }
+}
