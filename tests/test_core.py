@@ -110,3 +110,30 @@ def test_chronos_wrapper_quantile_mapping():
     assert Q.shape == (3, H, len(QUANTILES))
     assert np.allclose(Q[0, 0], [10, 50, 75, 90, 90, 90])   # 0.95 / 0.98 start from q90, conformal adds the rest
     assert BOLT_LEVELS[-1] == 0.9
+
+
+def test_features_v2_slice_invariance():
+    """LightGBM v2 features only look back ~3 days, so slicing history must not change them."""
+    import pandas as pd
+    from kubecast.features_v2 import long_format_v2
+    rng = np.random.default_rng(0)
+    n = 6 * 1440
+    y = rng.poisson(100 + 50 * np.sin(np.arange(n) / 1440 * 2 * np.pi)).astype(float)
+    ts = pd.date_range("2019-07-15", periods=n, freq="min")
+    o = np.arange(5 * 1440, 5 * 1440 + 30)
+    X1, *_ = long_format_v2(y, ts, o, 10)
+    lo = o.min() - 4500
+    X2, *_ = long_format_v2(y[lo:], ts[lo:], o - lo, 10)
+    assert np.allclose(X1.to_numpy(float), X2.to_numpy(float), equal_nan=True)
+
+
+def test_brain_step_scales_up_with_load():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "system" / "brain"))
+    from engine import Brain, SeasonalFallback
+    b = Brain(SeasonalFallback(), capacity_per_pod=100, cost_ratio=9)
+    out = None
+    for i in range(70):
+        out = b.step(f"2019-07-15 00:{i % 60:02d}", 150 + 20 * i, b.current)
+    assert out["desired"] >= 15 and out["forecast"] is not None

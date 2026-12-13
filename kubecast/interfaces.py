@@ -45,6 +45,12 @@ def q_index(tau: float) -> int:
     raise KeyError(f"quantile {tau} is not in {QUANTILES}")
 
 
+_QA = np.asarray(QUANTILES, dtype=float)
+
+
 def quantile_at(Q: np.ndarray, tau: float) -> np.ndarray:
-    """Linear interpolation of a forecast array (..., len(QUANTILES)) at any level tau."""
-    return np.apply_along_axis(lambda row: np.interp(tau, QUANTILES, row), -1, Q)
+    """Linear interpolation of a forecast array (..., len(QUANTILES)) at any level tau (clipped to the range)."""
+    tau = float(np.clip(tau, _QA[0], _QA[-1]))
+    j = min(int(np.searchsorted(_QA, tau, side="right")) - 1, len(_QA) - 2)
+    w = (tau - _QA[j]) / (_QA[j + 1] - _QA[j])
+    return Q[..., j] * (1 - w) + Q[..., j + 1] * w
