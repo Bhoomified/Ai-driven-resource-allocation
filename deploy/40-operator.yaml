@@ -1,0 +1,41 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: kubecast-operator, namespace: kubecast-system}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: kubecast-scale, namespace: kubecast-demo}
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "deployments/scale"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: kubecast-scale, namespace: kubecast-demo}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: kubecast-scale}
+subjects: [{kind: ServiceAccount, name: kubecast-operator, namespace: kubecast-system}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: kubecast-operator, namespace: kubecast-system}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: kubecast-operator}}
+  template:
+    metadata: {labels: {app: kubecast-operator}}
+    spec:
+      serviceAccountName: kubecast-operator
+      containers:
+        - name: operator
+          image: kubecast-operator:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: TARGET_NAMESPACE, value: kubecast-demo}
+            - {name: TARGET_DEPLOYMENT, value: kubecast-app}
+            - {name: STEP_SECONDS, value: "15"}
+            - {name: DRY_RUN, value: "0"}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 128Mi}

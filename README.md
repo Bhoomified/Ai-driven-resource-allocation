@@ -1,33 +1,62 @@
-# KubeCast: lightweight, SLO-aware predictive autoscaling for Kubernetes
+# KubeCast: calibrated, cost-aware predictive autoscaling for Kubernetes
 
-Cloud Computing course project. Team: Bhoomi B (110), Sneha S (131), Sanket U (103). Guide: Dheeraj Kumar Sir.
+Cloud Computing course project · Bhoomi B (110) · Sneha S (131) · Sanket U (103) · Guide: Dheeraj Kumar Sir
 
-Phase 1 (this state of the repo): data, forecasting models, simulator and decision policies.
-Phase 2 adds the Kubernetes Operator and live runs.
+KubeCast forecasts each service's request rate 10 minutes ahead as calibrated quantiles, picks the
+risk level from costs (newsvendor, τ* = r / (1 + r)), and starts pods before the load arrives.
+When traffic changes it recalibrates online (ACI) and retrains in the background (Page-Hinkley alarm).
+
+```
+MONITOR (Prometheus) → FORECAST (LightGBM v2) → CALIBRATE (ACI) → PLAN (newsvendor) → ACT (scale API)
+```
+
+## See it in 1 minute
+```bash
+docker compose up --build        # open http://localhost:8000
+```
+or open `KubeCast_Dashboard.html` (stand-alone, replay embedded), or run `colab/phase2/P2_4_Team_Live_Demo.ipynb`.
 
 ## Layout
 ```
-configs/experiment.yaml   shared settings (change only through a PR to main)
-kubecast/                 shared package
-  io.py features.py metrics.py conformal.py drift.py interfaces.py   (Sanket)
-  sim.py experiments.py stats.py baselines_fc.py policies/           (Bhoomi)
-models/lightgbm/          Approach A, Sanket   (branch model/lightgbm)
-models/gru/ models/chronos/   Approach B, Sneha (branch model/gru)
-models/qlearning/         Approach C, Bhoomi  (branch model/qlearning)
-notebooks/00_data_prep.ipynb   builds data/processed/*.csv (committed, a few MB)
-scripts/prepare_data.py   same as the notebook, from the command line
-tests/                    pytest
+colab/phase1/          stand-alone Colab notebooks used in Phase 1 (no git needed)
+colab/phase2/          Phase 2 notebooks: tuning, deep + Chronos fine-tuning, policies, live demo
+configs/experiment.yaml   all shared settings
+kubecast/              library: features (v1, v2), conformal (split, ACI), drift, simulator, policies, metrics, stats
+models/lightgbm/src    LGBMQuantile (Phase 1), LGBMQuantileV2 (global, tuned), RQ1 stream
+models/gru/src         SeqForecaster (Phase 1), SeqForecasterV2 (yesterday channel, known-future head)
+models/chronos/src     Chronos-Bolt wrapper, cold-start evaluation
+models/qlearning/src   tabular Q-learning agent
+experiments/phase2/    e1..e6: the scripts that produced results/phase2
+results/phase2/        every CSV behind the handbook; final model in models/lightgbm_v2_global
+system/brain/          decision engine + FastAPI service + replay mode (serves the dashboard)
+system/operator/       loop: Prometheus → brain → patch Deployment scale
+system/dashboard/      cyberpunk dashboard (live or embedded replay)
+system/demo-app/       service that gets autoscaled
+system/loadgen/        replays an Azure trace against the demo app
+deploy/                Kubernetes manifests (kind), HPA baseline
+scripts/               prep_azure.py (data), run_cluster_demo.sh (kind)
+data/processed/        azure_app0..4 (main apps), azure_extra00..19 (global / cold start)
+tests/                 pytest
 ```
 
-## Quick start
+## Reproduce the Phase 2 results (CPU, ~2 h)
 ```bash
-pip install -r requirements.txt -r requirements-dev.txt
-pytest -q
-python scripts/prepare_data.py            # downloads Azure Functions 2019 + NASA-HTTP
+pip install -r requirements.txt optuna fastapi "uvicorn[standard]" prometheus-client
+cd experiments/phase2
+python e1_lightgbm.py          # feature / target / global ablation
+python e3_optuna.py 16         # hyper-parameter search
+python e4_system.py            # final model, calibration, RQ1, Q-learning tuning, policies, dashboard export
+python e2_gru.py               # sequence models
+python e5_coldstart.py         # RQ2 on CPU
+python e6_ensemble.py
 ```
-Set `KUBECAST_QUICK=1` to run any notebook with tiny settings (and synthetic data in 00_data_prep).
+
+## Real cluster (kind)
+```bash
+bash scripts/run_cluster_demo.sh
+```
 
 ## Data
-- Azure Functions 2019 trace (Shahrad et al., USENIX ATC 2020), CC-BY:
-  https://github.com/Azure/AzurePublicDataset/blob/master/AzureFunctionsDataset2019.md
-- NASA-HTTP logs, July and August 1995: https://ita.ee.lbl.gov/html/contrib/NASA-HTTP.html
+Azure Functions 2019 (Shahrad et al., USENIX ATC 2020, CC-BY):
+https://github.com/Azure/AzurePublicDataset/blob/master/AzureFunctionsDataset2019.md ·
+NASA-HTTP 1995: https://ita.ee.lbl.gov/html/contrib/NASA-HTTP.html

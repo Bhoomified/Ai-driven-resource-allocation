@@ -1,0 +1,24 @@
+# Replays one Azure app trace against the demo app. 1 trace minute = 15 s.
+# kubectl -n kubecast-demo create configmap loadgen-trace --from-file=trace.csv=data/processed/azure_app1.csv
+apiVersion: v1
+kind: Pod
+metadata:
+  name: loadgen
+  namespace: kubecast-demo
+  labels: {app: loadgen}
+  annotations: {prometheus.io/scrape: "true", prometheus.io/port: "9100"}
+spec:
+  restartPolicy: Never
+  containers:
+    - name: loadgen
+      image: kubecast-loadgen:dev
+      imagePullPolicy: IfNotPresent
+      args: ["--trace=/trace/trace.csv", "--start=2019-07-26 00:00", "--step-seconds=15",
+             "--scale=0.02", "--out=/results/run", "--hold"]
+      resources: {requests: {cpu: 300m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}
+      volumeMounts:
+        - {name: trace, mountPath: /trace}
+        - {name: results, mountPath: /results}
+  volumes:
+    - {name: trace, configMap: {name: loadgen-trace}}
+    - {name: results, emptyDir: {}}
