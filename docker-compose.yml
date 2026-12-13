@@ -1,0 +1,7 @@
+# One command demo, no Kubernetes needed:   docker compose up --build   then open http://localhost:8000
+services:
+  brain:
+    build: {context: ., dockerfile: system/brain/Dockerfile}
+    image: kubecast-brain:dev
+    environment: {MODE: replay, TRACE: azure_app1, SPEED: "8"}
+    ports: ["8000:8000"]

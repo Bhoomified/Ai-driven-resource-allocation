@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KubeCast // Predictive Allocation Core</title>
+<meta name="claude:search" content="A dark, grid-backed control-room dashboard for a predictive Kubernetes autoscaler. It replays real Azure traffic and shows a calibrated forecast fan, a pod matrix of ready and warming pods, replica charts and a cost ledger comparing KubeCast with the Kubernetes HPA. Viewers can pause, change speed, switch workloads and move a cost-ratio slider. Cyberpunk-style ops console.">
+<style>
+:root{
+  --bg:#04060b; --panel:#070b14ee; --line:#0ff3; --grid:#00e5ff10;
+  --cyan:#00e5ff; --mag:#ff2bd6; --acid:#d8ff3a; --amber:#ffb000; --red:#ff3860;
+  --txt:#b8f6ff; --dim:#4c7a86; --mono:ui-monospace,"JetBrains Mono","SFMono-Regular",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family:var(--mono);font-size:12px;overflow-x:hidden}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:
+   linear-gradient(var(--grid) 1px,transparent 1px) 0 0/32px 32px,
+   linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/32px 32px,
+   radial-gradient(1200px 600px at 70% -10%,#00e5ff14,transparent 60%),
+   radial-gradient(900px 500px at -10% 110%,#ff2bd612,transparent 60%);}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:50;
+  background:repeating-linear-gradient(0deg,#ffffff05 0 1px,transparent 1px 3px);mix-blend-mode:overlay}
+.wrap{position:relative;z-index:1;padding:14px 18px 22px;max-width:1680px;margin:0 auto}
+header{display:flex;align-items:center;gap:18px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px}
+.logo{display:flex;align-items:baseline;gap:10px}
+.logo b{font-size:20px;letter-spacing:.18em;color:#fff;text-shadow:0 0 12px var(--cyan)}
+.logo b i{font-style:normal;color:var(--mag);text-shadow:0 0 12px var(--mag)}
+.logo span{color:var(--dim);letter-spacing:.2em;font-size:10px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto;align-items:center}
+.chip{border:1px solid var(--line);padding:4px 8px;letter-spacing:.08em;background:#00e5ff08;white-space:nowrap}
+.chip em{font-style:normal;color:var(--acid)}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--acid);box-shadow:0 0 8px var(--acid);margin-right:6px;animation:blink 1.4s infinite}
+@keyframes blink{50%{opacity:.25}}
+.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+button,select{font:inherit;color:var(--txt);background:#00e5ff0d;border:1px solid var(--cyan);padding:5px 10px;cursor:pointer;letter-spacing:.1em}
+button:hover,select:hover{background:#00e5ff22;box-shadow:0 0 12px #00e5ff55}
+select option{background:#05080f}
+.ctl{display:flex;align-items:center;gap:8px;border:1px solid var(--line);padding:4px 10px}
+.ctl label{color:var(--dim);letter-spacing:.12em}
+input[type=range]{accent-color:var(--mag);width:130px}
+.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:12px}
+.panel{position:relative;background:var(--panel);border:1px solid var(--line);padding:12px 14px 12px;
+  clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px));backdrop-filter:blur(2px)}
+.panel::before{content:"";position:absolute;left:0;top:0;width:40px;height:2px;background:var(--cyan);box-shadow:0 0 10px var(--cyan)}
+.panel h3{margin:0 0 8px;font-size:11px;font-weight:600;letter-spacing:.22em;color:var(--cyan);display:flex;justify-content:space-between;gap:10px}
+.panel h3 small{color:var(--dim);letter-spacing:.08em;font-weight:400}
+canvas{display:block;width:100%}
+.c8{grid-column:span 8}.c4{grid-column:span 4}.c6{grid-column:span 6}.c3{grid-column:span 3}.c5{grid-column:span 5}.c7{grid-column:span 7}
+@media(max-width:1100px){.c8,.c4,.c6,.c3,.c5,.c7{grid-column:span 12}}
+.legend{display:flex;gap:14px;color:var(--dim);font-size:10.5px;margin-top:6px;flex-wrap:wrap}
+.legend i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px}
+.pods{display:grid;grid-template-columns:repeat(10,1fr);gap:5px;margin:6px 0 10px}
+.pod{aspect-ratio:1.5;border:1px solid #0ff2;background:#00e5ff05;position:relative;transition:background .25s,box-shadow .25s}
+.pod.on{background:#00e5ff2a;border-color:var(--cyan);box-shadow:0 0 8px #00e5ff66 inset}
+.pod.warm{background:#ffb00022;border-color:var(--amber);animation:warm .7s infinite alternate}
+.pod.hot{background:#ff2bd640;border-color:var(--mag);box-shadow:0 0 10px #ff2bd6aa inset}
+@keyframes warm{to{background:#ffb00055}}
+.podlab{display:flex;justify-content:space-between;color:var(--dim);letter-spacing:.12em;font-size:10.5px}
+.podlab b{color:var(--txt);font-weight:600}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.kpi{border:1px solid var(--line);padding:10px;background:#00e5ff06}
+.kpi .l{color:var(--dim);letter-spacing:.14em;font-size:10px}
+.kpi .v{font-size:22px;color:#fff;margin-top:4px;text-shadow:0 0 10px #00e5ff88}
+.kpi .v small{font-size:11px;color:var(--dim)}
+.kpi.good .v{color:var(--acid);text-shadow:0 0 10px #d8ff3a77}
+.kpi.bad .v{color:var(--mag);text-shadow:0 0 10px #ff2bd677}
+table{width:100%;border-collapse:collapse;font-size:11px}
+th,td{text-align:left;padding:5px 6px;border-bottom:1px solid #0ff1}
+th{color:var(--dim);font-weight:400;letter-spacing:.12em;font-size:10px}
+tr.best td{color:var(--acid)}
+.bar{height:6px;background:#00e5ff22;position:relative}
+.bar span{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,var(--cyan),var(--mag))}
+.term{height:210px;overflow:hidden;font-size:11px;line-height:1.55;color:#8fe9f5;display:flex;flex-direction:column}
+.term div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-shrink:0}
+.term .s{color:var(--cyan)} .term .d{color:var(--mag)} .term .r{color:var(--acid)} .term .w{color:var(--amber)}
+.term .ts{color:var(--dim)}
+.gauge{display:flex;gap:14px;align-items:center}
+.ring{width:96px;height:96px}
+.small{color:var(--dim);font-size:10.5px;line-height:1.5}
+.pipe{display:flex;gap:6px;align-items:stretch;margin-top:4px}
+.stage{flex:1;border:1px solid var(--line);padding:8px 6px;text-align:center;position:relative;background:#00e5ff05}
+.stage b{display:block;color:#fff;letter-spacing:.14em;font-size:10.5px}
+.stage span{color:var(--dim);font-size:10px}
+.stage.act{border-color:var(--cyan);box-shadow:0 0 14px #00e5ff44 inset}
+.stage.act b{color:var(--cyan)}
+.arrow{align-self:center;color:var(--mag)}
+footer{margin-top:14px;color:var(--dim);font-size:10.5px;letter-spacing:.08em;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.glitch{position:relative}
+.big{font-size:30px;color:#fff;letter-spacing:.05em;text-shadow:0 0 14px var(--cyan)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="logo"><b>KUBE<i>CAST</i></b><span>// PREDICTIVE RESOURCE ALLOCATION CORE · v2.0</span></div>
+  <div class="chips">
+    <div class="chip"><span class="dot"></span><span id="mode">LINK…</span></div>
+    <div class="chip">MODEL <em id="model">lightgbm_v2 + ACI</em></div>
+    <div class="chip">POLICY <em>newsvendor τ*=r/(1+r)</em></div>
+    <div class="chip">CLOCK <em id="clock">--</em></div>
+  </div>
+</header>
+
+<div class="controls">
+  <button id="play">❚❚ PAUSE</button>
+  <div class="ctl"><label>SPEED</label><input type="range" id="speed" min="1" max="60" value="10"><span id="speedv">10</span>×min/s</div>
+  <div class="ctl"><label>COST RATIO r</label><input type="range" id="ratio" min="0" max="2" value="1" step="1"><span id="ratiov">9 → τ 0.90</span></div>
+  <div class="ctl"><label>WORKLOAD</label><select id="trace"></select></div>
+  <div class="ctl small" id="note">replaying held-out test days · KubeCast vs Kubernetes HPA in twin simulated clusters</div>
+</div>
+
+<div class="grid">
+  <section class="panel c8">
+    <h3>DEMAND FORECAST · requests / min <small id="fcinfo">calibrated quantile fan · next 10 min</small></h3>
+    <canvas id="fc" height="300"></canvas>
+    <div class="legend"><span><i style="background:#fff"></i>actual</span><span><i style="background:var(--cyan)"></i>median q50</span>
+      <span><i style="background:#00e5ff55;height:8px"></i>80% band q10–q90</span><span><i style="background:var(--mag)"></i>q98 tail</span>
+      <span><i style="background:var(--acid)"></i>τ-quantile used to size pods</span></div>
+  </section>
+
+  <section class="panel c4">
+    <h3>POD MATRIX <small>ready · warming · overloaded</small></h3>
+    <div class="podlab"><span>KUBECAST · PREDICTIVE</span><b id="kpods">0</b></div>
+    <div class="pods" id="kgrid"></div>
+    <div class="podlab"><span>K8S HPA · REACTIVE</span><b id="hpods">0</b></div>
+    <div class="pods" id="hgrid"></div>
+    <div class="small">A pod requested now is ready only after ~2 min. KubeCast asks <b style="color:var(--cyan)">before</b> the load arrives; HPA asks after CPU is already high.</div>
+  </section>
+
+  <section class="panel c8">
+    <h3>REPLICAS vs NEED <small>pods billed per minute</small></h3>
+    <canvas id="rep" height="200"></canvas>
+    <div class="legend"><span><i style="background:var(--cyan)"></i>KubeCast</span><span><i style="background:var(--amber)"></i>HPA</span>
+      <span><i style="background:#ffffff88"></i>pods needed (load / safe capacity)</span><span><i style="background:var(--mag)"></i>SLO miss</span></div>
+  </section>
+
+  <section class="panel c4">
+    <h3>COST LEDGER <small>this replay</small></h3>
+    <div class="kpis">
+      <div class="kpi good"><div class="l">COST SAVED vs HPA</div><div class="v" id="saved">--</div></div>
+      <div class="kpi"><div class="l">SLO-MISS MINUTES</div><div class="v" id="viol">--</div></div>
+      <div class="kpi"><div class="l">POD-HOURS · KC / HPA</div><div class="v" id="ph">--</div></div>
+      <div class="kpi"><div class="l">MINUTES REPLAYED</div><div class="v" id="mins">--</div></div>
+    </div>
+    <div class="small" style="margin-top:8px">cost/min = pods + r · slow requests / capacity. r prices an SLO miss against an idle pod.</div>
+  </section>
+
+  <section class="panel c5">
+    <h3>CONTROL LOOP <small>one tick per minute</small></h3>
+    <div class="pipe" id="pipe">
+      <div class="stage"><b>MONITOR</b><span>req/min</span></div><div class="arrow">›</div>
+      <div class="stage"><b>FORECAST</b><span>LightGBM v2</span></div><div class="arrow">›</div>
+      <div class="stage"><b>CALIBRATE</b><span>ACI</span></div><div class="arrow">›</div>
+      <div class="stage"><b>PLAN</b><span>newsvendor</span></div><div class="arrow">›</div>
+      <div class="stage"><b>ACT</b><span>scale API</span></div>
+    </div>
+    <div class="gauge" style="margin-top:12px">
+      <canvas class="ring" id="ring" width="192" height="192"></canvas>
+      <div class="small">
+        <div>LIVE COVERAGE (q10–q90, last 6 h): <b id="cov" style="color:#fff">--</b></div>
+        <div>ACI TARGET LEVEL q90: <b id="aci" style="color:#fff">--</b></div>
+        <div>NOW: <b id="now" style="color:#fff">--</b> req/min · CAPACITY/POD <b id="cap" style="color:#fff">--</b></div>
+        <div>SIZING QUANTILE τ: <b id="tau" style="color:var(--acid)">--</b></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel c4">
+    <h3>MODEL LEADERBOARD <small>Azure Functions 2019 · test days 12–14</small></h3>
+    <table id="lb"><thead><tr><th>MODEL</th><th>wQL ↓</th><th>COV80</th><th></th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section class="panel c3">
+    <h3>EVENT STREAM <small>tail -f</small></h3>
+    <div class="term" id="term"></div>
+  </section>
+</div>
+<footer><span>KubeCast · Bhoomi B (110) · Sneha S (131) · Sanket U (103) · Guide: Dheeraj Kumar Sir</span><span id="src">source: --</span></footer>
+</div>
+
+<!--EMBED-->
+<script>
+/* ======================================================================
+   Data layer. Two sources, same frame format:
+   1) LIVE   served by the KubeCast brain: /api/history + WebSocket /ws
+   2) EMBED  window.KUBECAST_EMBED (pre-computed replay) when opened as a
+             standalone file, so the dashboard works with no backend
+   ====================================================================== */
+const S = {frames: [], paused: false, speed: 10, ratioIdx: 1, src: null, trace: null, lb: null};
+const RATIOS = [3, 9, 19];
+const $ = id => document.getElementById(id);
+const fmt = (x, d=0) => x == null || isNaN(x) ? "--" : Number(x).toLocaleString("en-US", {maximumFractionDigits: d, minimumFractionDigits: d});
+
+function mkGrid(el){ el.innerHTML = ""; for (let i = 0; i < 20; i++){ const d = document.createElement("div"); d.className = "pod"; el.appendChild(d);} }
+mkGrid($("kgrid")); mkGrid($("hgrid"));
+
+/* ---------------- embedded replay ---------------- */
+const E = {pos: 0, acc: 0, data: null};
+function embedFrame(i){
+  const D = E.data, r = RATIOS[S.ratioIdx], P = D.policies[String(r)], mu = D.mu;
+  const fan = {}; ["q10","q50","q90","q98"].forEach(k => fan[k] = D.fan[k][i]);
+  const ks = P.slow[i] / 1000, hs = D.hpa.slow[i] / 1000, y = D.y[i];
+  return {t: i, ts: D.ts0 + i*60000, y, fan, q10: fan.q10[0], q50: fan.q50[0], q90: fan.q90[0], q98: fan.q98[0],
+    k_ready: P.ready[i], k_billed: P.billed[i], k_slow: ks, k_viol: ks > 0.05,
+    h_ready: D.hpa.ready[i], h_billed: D.hpa.billed[i], h_slow: hs, h_viol: hs > 0.05, mu, tau: r/(1+r),
+    aci: D.aci ? D.aci[i] : null, drift: D.drift && D.drift.includes(i)};
+}
+function embedTotals(fr){
+  const r = RATIOS[S.ratioIdx];
+  const T = S.T || (S.T = {k_cost:0,h_cost:0,k_viol:0,h_viol:0,k_pm:0,h_pm:0,n:0});
+  T.k_cost += fr.k_billed + r * fr.y * fr.k_slow / fr.mu; T.h_cost += fr.h_billed + r * fr.y * fr.h_slow / fr.mu;
+  T.k_viol += fr.k_viol; T.h_viol += fr.h_viol; T.k_pm += fr.k_billed; T.h_pm += fr.h_billed; T.n++;
+  fr.totals = {...T};
+}
+function embedEvents(fr, prev){
+  const ev = [];
+  if (prev && fr.k_billed !== prev.k_billed) ev.push({kind:"scale", msg:`kubecast ${prev.k_billed} → ${fr.k_billed} pods (τ=${fr.tau.toFixed(2)}, q-peak ${fmt(Math.max(...fr.fan.q90.slice(1)))})`});
+  if (prev && fr.h_billed !== prev.h_billed) ev.push({kind:"hpa", msg:`hpa ${prev.h_billed} → ${fr.h_billed} pods (cpu-reactive)`});
+  if (fr.k_viol) ev.push({kind:"warn", msg:`kubecast SLO miss: ${(fr.k_slow*100).toFixed(1)}% slow`});
+  if (fr.h_viol && !(prev && prev.h_viol)) ev.push({kind:"warn", msg:`hpa SLO miss: ${(fr.h_slow*100).toFixed(1)}% slow`});
+  if (fr.drift) ev.push({kind:"drift", msg:"Page-Hinkley alarm → recalibrate now, retrain scheduled"});
+  fr.events = ev;
+}
+function startEmbed(){
+  const EM = window.KUBECAST_EMBED;
+  S.src = "embed"; $("mode").textContent = "OFFLINE REPLAY"; $("src").textContent = "source: embedded replay · " + EM.generated;
+  const sel = $("trace"); sel.innerHTML = Object.keys(EM.traces).map(k => `<option value="${k}">${k}${EM.traces[k].label ? " · " + EM.traces[k].label : ""}</option>`).join("");
+  S.lb = EM.leaderboard; drawLB();
+  loadEmbedTrace(Object.keys(EM.traces)[0]);
+  let last = performance.now();
+  (function loop(now){
+    const dt = (now - last) / 1000; last = now;
+    if (!S.paused && E.data){
+      E.acc += dt * S.speed;
+      while (E.acc >= 1){ E.acc -= 1; pushEmbed(); }
+    }
+    requestAnimationFrame(loop);
+  })(last);
+}
+function loadEmbedTrace(k){
+  E.data = window.KUBECAST_EMBED.traces[k]; S.trace = k; E.pos = 0; S.frames = []; S.T = null;
+  $("term").innerHTML = ""; log("sys", `workload ${k} loaded · ${E.data.y.length} minutes · capacity/pod ${fmt(E.data.mu)}`);
+  for (let i = 0; i < 180; i++) pushEmbed(true);
+}
+function pushEmbed(silent){
+  const D = E.data; if (E.pos >= D.y.length){ loadEmbedTrace(S.trace); return; }
+  const fr = embedFrame(E.pos++); embedTotals(fr); embedEvents(fr, S.frames[S.frames.length-1]);
+  ingest(fr, silent);
+}
+
+/* ---------------- live backend ---------------- */
+async function startLive(){
+  const info = await (await fetch("api/info")).json();
+  S.src = "live"; $("mode").textContent = "LIVE · " + info.mode.toUpperCase(); $("model").textContent = info.model + " + ACI";
+  $("src").textContent = "source: kubecast-brain " + location.host;
+  $("trace").innerHTML = info.traces.map(t => `<option ${t===info.trace?"selected":""}>${t}</option>`).join("");
+  S.lb = info.leaderboard; drawLB();
+  S.speed = info.speed; $("speed").value = Math.min(60, info.speed); $("speedv").textContent = info.speed;
+  const hist = await (await fetch("api/history?n=720")).json(); hist.forEach(f => ingest(f, true));
+  const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + location.pathname.replace(/[^/]*$/, "") + "ws");
+  ws.onmessage = m => ingest(JSON.parse(m.data));
+  ws.onclose = () => { $("mode").textContent = "LINK LOST · retrying"; setTimeout(() => location.reload(), 3000); };
+}
+async function setLive(o){ if (S.src === "live") await fetch("api/settings", {method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify(o)}); }
+
+/* ---------------- frame ingestion ---------------- */
+function ingest(fr, silent){
+  S.frames.push(fr); if (S.frames.length > 1440) S.frames.shift();
+  if (!silent){ (fr.events || []).forEach(e => log(e.kind === "scale" ? "s" : e.kind === "drift" ? "d" : e.kind === "retrain" ? "r" : e.kind === "warn" ? "w" : "h", e.msg)); }
+  S.dirty = true;
+}
+function log(cls, msg){
+  const t = $("term"), d = document.createElement("div");
+  const f = S.frames[S.frames.length-1]; const ts = f ? new Date(f.ts).toISOString().slice(5,16).replace("T"," ") : "--";
+  d.innerHTML = `<span class="ts">[${ts}]</span> <span class="${cls}">${cls==="s"?"▲":cls==="d"?"⚠":cls==="w"?"✖":cls==="r"?"↻":"·"}</span> ${msg}`;
+  t.prepend(d); while (t.children.length > 40) t.removeChild(t.lastChild);
+}
+
+/* ---------------- drawing ---------------- */
+function ctxFor(c){ const r = devicePixelRatio || 1, w = c.clientWidth, h = c.height / (c._r || 1);
+  if (!c._h){ c._h = c.height; } const H = c._h;
+  if (c.width !== Math.round(w*r)){ c.width = Math.round(w*r); c.height = Math.round(H*r); c.style.height = H + "px"; }
+  const x = c.getContext("2d"); x.setTransform(r,0,0,r,0,0); x.clearRect(0,0,w,H); return [x, w, H]; }
+function axes(x, w, h, pad, ymax, ymin = 0){
+  x.strokeStyle = "#00e5ff14"; x.lineWidth = 1; x.fillStyle = "#4c7a86"; x.font = "10px ui-monospace,monospace";
+  for (let i = 0; i <= 4; i++){ const yy = pad.t + (h - pad.t - pad.b) * i / 4; x.beginPath(); x.moveTo(pad.l, yy); x.lineTo(w - pad.r, yy); x.stroke();
+    x.fillText(fmt(ymin + (ymax - ymin) * (1 - i/4)), 4, yy + 3); }
+}
+function drawForecast(){
+  const [x, w, h] = ctxFor($("fc")); const F = S.frames; if (!F.length) return;
+  const past = F.slice(-170), last = F[F.length-1], fan = last.fan || {}, H = (fan.q50||[]).length;
+  const N = past.length + H, pad = {l: 52, r: 14, t: 10, b: 22};
+  const hi = Math.max(...past.map(f => f.y), ...(fan.q90||[0]));
+  const lo = Math.min(...past.map(f => f.y), ...(fan.q10||[hi]));
+  const ymin = Math.max(0, lo - (hi - lo) * 0.15), ymax = hi + (hi - lo) * 0.12 || 1;
+  const X = i => pad.l + (w - pad.l - pad.r) * i / (N - 1), Y = v => pad.t + (h - pad.t - pad.b) * (1 - (v - ymin) / (ymax - ymin));
+  axes(x, w, h, pad, ymax, ymin);
+  // history line
+  x.strokeStyle = "#ffffff"; x.lineWidth = 1.3; x.shadowColor = "#fff"; x.shadowBlur = 4; x.beginPath();
+  past.forEach((f,i) => i ? x.lineTo(X(i), Y(f.y)) : x.moveTo(X(i), Y(f.y))); x.stroke(); x.shadowBlur = 0;
+  // SLO misses marked on the axis
+  past.forEach((f,i) => { if (f.k_viol){ x.fillStyle = "#ff2bd6"; x.fillRect(X(i)-1, h - pad.b + 3, 2, 6); } });
+  const n0 = past.length - 1;
+  if (H){
+    const xs = k => X(n0 + 1 + k);
+    x.fillStyle = "#00e5ff26"; x.beginPath(); x.moveTo(X(n0), Y(last.y));
+    fan.q90.forEach((v,k) => x.lineTo(xs(k), Y(v))); for (let k = H-1; k >= 0; k--) x.lineTo(xs(k), Y(fan.q10[k])); x.closePath(); x.fill();
+    const line = (arr, col, dash, lw) => { x.setLineDash(dash); x.strokeStyle = col; x.lineWidth = lw; x.shadowColor = col; x.shadowBlur = 8;
+      x.beginPath(); x.moveTo(X(n0), Y(last.y)); arr.forEach((v,k) => x.lineTo(xs(k), Y(v))); x.stroke(); x.setLineDash([]); x.shadowBlur = 0; };
+    x.save(); x.beginPath(); x.rect(pad.l, pad.t, w - pad.l - pad.r, h - pad.t - pad.b); x.clip();
+    line(fan.q98, "#ff2bd6", [4,3], 1.2); line(fan.q50, "#00e5ff", [], 1.8);
+    // tau quantile (interpolated between q90 and q98 / q50 and q90)
+    const tau = last.tau, tq = fan.q50.map((_,k) => tau <= .9 ? fan.q50[k] + (fan.q90[k]-fan.q50[k]) * (tau-.5)/.4 : fan.q90[k] + (fan.q98[k]-fan.q90[k]) * Math.min((tau-.9)/.08, 1));
+    line(tq, "#d8ff3a", [2,2], 1.2); x.restore();
+    // pod start-up window
+    x.fillStyle = "#ffb00012"; x.fillRect(X(n0), pad.t, xs(1) - X(n0), h - pad.t - pad.b);
+    x.fillStyle = "#ffb000"; x.fillText("start-up", X(n0) + 3, pad.t + 10);
+  }
+  x.strokeStyle = "#ff2bd6"; x.setLineDash([2,4]); x.beginPath(); x.moveTo(X(n0), pad.t); x.lineTo(X(n0), h - pad.b); x.stroke(); x.setLineDash([]);
+  x.fillStyle = "#ff2bd6"; x.fillText("NOW", X(n0) - 12, h - 6);
+  x.fillStyle = "#4c7a86"; x.fillText("-170 min", pad.l, h - 6); x.fillText("+10", w - pad.r - 22, h - 6);
+}
+function drawReplicas(){
+  const [x, w, h] = ctxFor($("rep")); const F = S.frames.slice(-240); if (!F.length) return;
+  const pad = {l: 52, r: 14, t: 8, b: 18};
+  const ymax = Math.max(...F.map(f => Math.max(f.k_billed, f.h_billed, f.y / f.mu))) * 1.15 || 1;
+  const X = i => pad.l + (w - pad.l - pad.r) * i / Math.max(F.length - 1, 1), Y = v => pad.t + (h - pad.t - pad.b) * (1 - v / ymax);
+  axes(x, w, h, pad, ymax);
+  F.forEach((f,i) => { if (f.h_viol){ x.fillStyle = "#ffb00022"; x.fillRect(X(i)-1, pad.t, 3, h-pad.t-pad.b); }
+                       if (f.k_viol){ x.fillStyle = "#ff2bd655"; x.fillRect(X(i)-1, pad.t, 3, h-pad.t-pad.b); } });
+  x.strokeStyle = "#ffffff70"; x.lineWidth = 1; x.beginPath(); F.forEach((f,i) => i ? x.lineTo(X(i), Y(f.y/f.mu)) : x.moveTo(X(i), Y(f.y/f.mu))); x.stroke();
+  const step = (key, col) => { x.strokeStyle = col; x.lineWidth = 1.8; x.shadowColor = col; x.shadowBlur = 8; x.beginPath();
+    F.forEach((f,i) => { const yy = Y(f[key]); if (!i) x.moveTo(X(i), yy); else { x.lineTo(X(i), Y(F[i-1][key])); x.lineTo(X(i), yy); } }); x.stroke(); x.shadowBlur = 0; };
+  step("h_billed", "#ffb000"); step("k_billed", "#00e5ff");
+}
+function drawPods(){
+  const f = S.frames[S.frames.length-1]; if (!f) return;
+  const paint = (el, ready, billed, slow) => [...el.children].forEach((c,i) => {
+    c.className = "pod" + (i < ready ? (slow > 0.05 ? " hot" : " on") : i < billed ? " warm" : ""); });
+  paint($("kgrid"), f.k_ready, f.k_billed, f.k_slow); paint($("hgrid"), f.h_ready, f.h_billed, f.h_slow);
+  $("kpods").textContent = `${f.k_ready} READY · ${f.k_billed - f.k_ready} WARMING`;
+  $("hpods").textContent = `${f.h_ready} READY · ${f.h_billed - f.h_ready} WARMING`;
+}
+function drawRing(cov){
+  const c = $("ring"), x = c.getContext("2d"), R = 80; x.clearRect(0,0,192,192);
+  x.lineWidth = 12; x.strokeStyle = "#00e5ff18"; x.beginPath(); x.arc(96,96,R,0,Math.PI*2); x.stroke();
+  const col = Math.abs(cov - 0.8) < 0.07 ? "#d8ff3a" : "#ff2bd6";
+  x.strokeStyle = col; x.shadowColor = col; x.shadowBlur = 16; x.beginPath(); x.arc(96,96,R,-Math.PI/2,-Math.PI/2 + Math.PI*2*(cov||0)); x.stroke(); x.shadowBlur = 0;
+  x.strokeStyle = "#fff"; x.lineWidth = 2; const a = -Math.PI/2 + Math.PI*2*0.8; x.beginPath(); x.moveTo(96 + (R-10)*Math.cos(a), 96 + (R-10)*Math.sin(a)); x.lineTo(96 + (R+10)*Math.cos(a), 96 + (R+10)*Math.sin(a)); x.stroke();
+  x.fillStyle = "#fff"; x.font = "bold 30px ui-monospace,monospace"; x.textAlign = "center"; x.fillText(isNaN(cov) ? "--" : Math.round(cov*100) + "%", 96, 104);
+  x.font = "11px ui-monospace,monospace"; x.fillStyle = "#4c7a86"; x.fillText("target 80%", 96, 124); x.textAlign = "left";
+}
+function drawKpis(){
+  const f = S.frames[S.frames.length-1]; if (!f || !f.totals) return; const T = f.totals;
+  const saved = 1 - T.k_cost / Math.max(T.h_cost, 1e-9);
+  $("saved").innerHTML = (saved >= 0 ? "" : "−") + fmt(Math.abs(saved)*100, 1) + "<small>%" + (saved >= 0 ? "" : " costlier") + "</small>";
+  $("saved").parentElement.className = "kpi " + (saved >= 0 ? "good" : "bad");
+  $("viol").innerHTML = `${T.k_viol}<small> / ${T.h_viol} hpa</small>`;
+  $("ph").innerHTML = `${fmt(T.k_pm/60,1)}<small> / ${fmt(T.h_pm/60,1)}</small>`;
+  $("mins").innerHTML = fmt(T.n);
+  // coverage of the 1-step band over the last 6 h
+  const F = S.frames, k = Math.min(360, F.length - 1); let hit = 0, n = 0;
+  for (let i = F.length - k; i < F.length; i++){ const p = F[i-1]; if (p && p.q10 != null){ n++; if (F[i].y >= p.q10 && F[i].y <= p.q90) hit++; } }
+  const cov = n ? hit / n : NaN; drawRing(cov); $("cov").textContent = isNaN(cov) ? "--" : (cov*100).toFixed(1) + "%";
+  $("aci").textContent = f.aci == null ? "--" : f.aci.toFixed(3); $("now").textContent = fmt(f.y); $("cap").textContent = fmt(f.mu);
+  $("tau").textContent = f.tau.toFixed(3); $("clock").textContent = new Date(f.ts).toISOString().slice(0,16).replace("T"," ");
+  const st = [...document.querySelectorAll(".stage")]; st.forEach((s,i) => s.classList.toggle("act", i === (T.n % st.length)));
+}
+function drawLB(){
+  if (!S.lb) return; const rows = S.lb.slice().sort((a,b) => a.wql - b.wql), worst = Math.max(...rows.map(r => r.wql));
+  $("lb").querySelector("tbody").innerHTML = rows.map((r,i) => `<tr class="${i===0?"best":""}"><td>${r.model}</td><td>${r.wql.toFixed(4)}</td><td>${(r.coverage80*100).toFixed(1)}%</td>
+    <td style="width:30%"><div class="bar"><span style="width:${100*(1 - r.wql/worst*0.9)}%"></span></div></td></tr>`).join("");
+}
+function render(){ if (S.dirty){ S.dirty = false; drawForecast(); drawReplicas(); drawPods(); drawKpis(); } requestAnimationFrame(render); }
+requestAnimationFrame(render);
+addEventListener("resize", () => S.dirty = true);
+
+/* ---------------- controls ---------------- */
+$("play").onclick = () => { S.paused = !S.paused; $("play").textContent = S.paused ? "▶ PLAY" : "❚❚ PAUSE"; setLive({paused: S.paused}); };
+$("speed").oninput = e => { S.speed = +e.target.value; $("speedv").textContent = S.speed; setLive({speed: S.speed}); };
+$("ratio").oninput = e => { S.ratioIdx = +e.target.value; const r = RATIOS[S.ratioIdx]; $("ratiov").textContent = `${r} → τ ${(r/(1+r)).toFixed(2)}`;
+  log("sys", `cost ratio r=${r} → newsvendor τ*=${(r/(1+r)).toFixed(3)}`); S.T = null; setLive({cost_ratio: r}); };
+$("trace").onchange = e => { if (S.src === "embed") loadEmbedTrace(e.target.value); else { setLive({trace: e.target.value}); S.frames = []; } };
+
+if (window.KUBECAST_EMBED) startEmbed(); else startLive().catch(err => { $("mode").textContent = "NO BACKEND"; log("w", "could not reach the brain: " + err); });
+</script>
+</body>
+</html>

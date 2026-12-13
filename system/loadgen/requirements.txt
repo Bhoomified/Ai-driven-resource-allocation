@@ -1,0 +1,4 @@
+aiohttp==3.11.11
+pandas==2.2.3
+prometheus-client==0.21.1
+kubernetes==31.0.0

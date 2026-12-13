@@ -1,0 +1,43 @@
+# The KubeCast brain (forecast + calibrate + plan) and its dashboard, in live mode.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kubecast-brain
+  namespace: kubecast-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: kubecast-brain}
+  template:
+    metadata:
+      labels: {app: kubecast-brain}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: /metrics/
+    spec:
+      containers:
+        - name: brain
+          image: kubecast-brain:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: MODE, value: live}
+            - {name: CAPACITY_PER_POD, value: "60"}     # requests per step one pod serves at 70% CPU (from profiling)
+            - {name: COST_RATIO, value: "9"}           # r = cost of an SLO miss / cost of an idle pod -> tau = 0.90
+            - {name: STARTUP_MINUTES, value: "2"}
+            - {name: MIN_PODS, value: "1"}
+            - {name: MAX_PODS, value: "10"}
+          ports: [{containerPort: 8000}]
+          readinessProbe: {httpGet: {path: /healthz, port: 8000}, periodSeconds: 5}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "1", memory: 1Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kubecast-brain
+  namespace: kubecast-system
+spec:
+  selector: {app: kubecast-brain}
+  ports: [{port: 8000, targetPort: 8000}]
