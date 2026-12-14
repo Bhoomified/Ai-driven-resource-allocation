@@ -1,6 +1,6 @@
 # KubeCast: calibrated, cost-aware predictive autoscaling for Kubernetes
 
-Cloud Computing course project · Bhoomi B (110) · Sneha S (131) · Sanket U (103) · Guide: Dheeraj Kumar Sir
+Cloud Computing course project · Bhoomi B (110) 01fe24bci044 · Sneha S (131) 01fe24bci061· Sanket U (103) 01fe24bci037 · Guide: Dheeraj Kumar Sir
 
 KubeCast forecasts each service's request rate 10 minutes ahead as calibrated quantiles, picks the
 risk level from costs (newsvendor, τ* = r / (1 + r)), and starts pods before the load arrives.
