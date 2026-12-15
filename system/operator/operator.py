@@ -2,7 +2,7 @@
 
 Every STEP_SECONDS (one "trace minute" in the demo, one real minute in production):
   1. read how many requests the target served in the last step (Prometheus)
-  2. read the replayed trace clock (loadgen gauge) or the wall clock
+  2. read the deployment spec and ready replica count
   3. POST the observation to the brain, get back the desired replica count
   4. patch the Deployment's scale subresource (unless DRY_RUN=1)
 
@@ -24,7 +24,7 @@ BRAIN = os.getenv("BRAIN_URL", "http://kubecast-brain.kubecast-system.svc:8000")
     "/"
 )
 STEP = int(os.getenv("STEP_SECONDS", "15"))
-DRY = os.getenv("DRY_RUN", "0") == "1"
+DRY = os.getenv("DRY_RUN", "1") == "1"
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("kubecast-operator")
 
