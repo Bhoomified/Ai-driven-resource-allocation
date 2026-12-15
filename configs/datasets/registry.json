@@ -1,0 +1,9 @@
+{
+ "azure2019":"https://github.com/Azure/AzurePublicDataset/blob/master/AzureFunctionsDataset2019.md",
+ "azure2021":"https://raw.githubusercontent.com/Azure/AzurePublicDataset/master/data/AzureFunctionsInvocationTraceForTwoWeeksJan2021.rar",
+ "nasa1995":"https://ita.ee.lbl.gov/traces/NASA_access_log_Jul95.gz",
+ "alibaba2022":"https://github.com/alibaba/clusterdata/tree/master/cluster-trace-microservices-v2022",
+ "google2019":"https://github.com/google/cluster-data/blob/master/ClusterData2019.md",
+ "kubernetes":"operator observations",
+ "synthetic":"numpy PCG64 seed 42"
+}

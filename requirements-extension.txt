@@ -1,0 +1,13 @@
+-r requirements-dev.txt
+-r requirements.txt
+duckdb
+psutil
+unrar-cffi
+optuna
+statsmodels
+catboost
+xgboost-cpu; sys_platform == "linux"
+xgboost; sys_platform != "linux"
+redis
+psycopg[binary]
+pymongo
