@@ -1,0 +1,97 @@
+# KubeCast on Apple Silicon
+
+Use Terminal in a clean checkout. Close unrelated heavy apps on a memory-constrained Mac. No GPU or local ML environment is needed to collect a real Kubernetes dry run.
+
+## Get the branch
+
+If the project is already on your Mac, open Terminal in the repository folder. Run `git status --short` first. If it lists work, keep that directory untouched and use a fresh copy below. Otherwise run:
+
+```bash
+git fetch origin
+git switch phase3-research-upgrade
+git pull --ff-only origin phase3-research-upgrade
+```
+
+For a fresh copy in a new folder use:
+
+```bash
+cd "$HOME"
+git clone --single-branch --branch phase3-research-upgrade https://github.com/Bhoomified/Ai-driven-resource-allocation.git KubeCast-lab
+cd KubeCast-lab
+```
+
+## Prepare your Mac
+
+Install [Homebrew](https://brew.sh) first if absent. Install [Docker Desktop for Apple Silicon](https://docs.docker.com/desktop/setup/install/mac-install/) if absent. Docker Desktop's built-in Kubernetes is unnecessary. The script uses kind. Open Docker Desktop and wait until its engine is running.
+
+```bash
+brew install kind kubectl python@3.11
+open -a Docker
+docker info --format '{{.ServerVersion}}'
+python3.11 scripts/mac_validation.py --check
+```
+
+Expect 2,948 planned requests and four tool paths. If Docker is using a remote context, switch to the local Docker Desktop engine first. If builds target the wrong architecture, check that DOCKER_DEFAULT_PLATFORM has not been forced to linux/amd64.
+
+## Collect a short run
+
+```bash
+python3.11 scripts/mac_validation.py
+open results/runs
+```
+
+The script builds the four images, creates a fresh single-node kind cluster called kubecast-lab with a temporary kubeconfig, waits for the deployments and plays 20 trace minutes at 15 seconds each. The initial image downloads take extra time. Recommendations stay in dry run. The script refuses to reuse an existing cluster. A zero exit requires the expected number of request records, at least one success, a predictive recommendation and dry-run observations. Inspect success counts and p95 in summary.json. This checks instrumentation. It does not measure automatic scaling benefits against HPA.
+
+The ZIP contains request records, operator log, API frames, workload slice, latest pod conditions and a summary. Review logs before sharing. No kubeconfig is included. On failure preserve the terminal error and partial results. A missing ZIP means validation did not finish.
+
+## Inspect while the cluster exists
+
+In a separate terminal use a temporary config so you do not alter another cluster. Leave port-forward running while viewing the dashboard.
+
+```bash
+export KUBECONFIG="$(mktemp)"
+kind get kubeconfig --name kubecast-lab > "$KUBECONFIG"
+kubectl config current-context
+kubectl --context kind-kubecast-lab get pods -A
+kubectl --context kind-kubecast-lab -n kubecast-system logs deployment/kubecast-operator --tail=30
+kubectl --context kind-kubecast-lab -n kubecast-system port-forward service/kubecast-brain 8010:8000
+```
+
+Open http://127.0.0.1:8010 and choose Live Kubernetes Cluster. Historical replay panels remain offline. Stop port-forward with Control-C. Close the separate terminal. After saving the ZIP, remove only the disposable cluster you created:
+
+```bash
+kind delete cluster --name kubecast-lab
+```
+
+## Optional traces
+
+Run separately from the project root. Each command uses curl, checks gzip integrity and documented fields, and stores a source fingerprint and observed intervals in a new results/runs folder. Raw files stay under ignored data/raw. NASA outputs request counts and errors. Alibaba processes the first hour of the first Node archive, with CPU and memory kept separate. The compressed download limit is 256 MiB. Review publisher terms before use. No full Alibaba download is needed.
+
+```bash
+python3.11 scripts/optional_traces.py nasa
+python3.11 scripts/optional_traces.py alibaba
+```
+
+If a source fails, retain the exact error. Do not disable TLS verification. These commands prepare data only.
+
+## Colab
+
+Use separate runtimes. Open [04 Chronos zero-shot](https://colab.research.google.com/github/Bhoomified/Ai-driven-resource-allocation/blob/phase3-research-upgrade/colab/phase3/04_Chronos_zero_shot.ipynb), select a free GPU if available, then run all. This downloads pretrained weights for inference. A CPU can also run it. After the export cell run:
+
+```python
+from google.colab import files
+files.download(str(work / "analysis.csv"))
+```
+
+For training open [11 Resume GRU](https://colab.research.google.com/github/Bhoomified/Ai-driven-resource-allocation/blob/phase3-research-upgrade/colab/phase3/11_Resume_GRU.ipynb). Choose Runtime → Change runtime type → T4 GPU if available. To retain checkpoints add this cell at the top before running all:
+
+```python
+from google.colab import drive
+import os, torch
+drive.mount("/content/drive")
+os.environ["KC_CHECKPOINT"] = "/content/drive/MyDrive/KubeCast/phase3-gru.pt"
+os.environ["KC_EPOCHS"] = "20"
+print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU")
+```
+
+Only resume a checkpoint you created yourself. The notebook resumes from the next epoch. KC_EPOCHS is the total target. Save a copy of the notebook with its printed validation losses. This notebook does not evaluate the test set. The earlier CPU experiments need no rerun. If the repository requires authentication, use Colab's GitHub picker with access to the repository and make sure the checkout itself is accessible to the runtime. Never put tokens in notebook code.

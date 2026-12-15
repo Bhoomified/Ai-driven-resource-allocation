@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-opts=()
+opts=(--progress=plain)
 if [[ -n "${KC_BUILD_CA:-}" ]]; then
     opts+=(--secret "id=ca,src=$KC_BUILD_CA")
 fi
