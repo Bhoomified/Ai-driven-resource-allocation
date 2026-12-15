@@ -10,6 +10,7 @@ It is a plain loop on purpose: easy to read, easy to debug, no framework needed.
 """
 
 import logging
+import math
 import os
 import time
 
@@ -36,6 +37,33 @@ def prom_scalar(q, default=None):
     return float(res[0]["value"][1]) if res else default
 
 
+def telemetry():
+    labels = f'namespace="{NS}",app="{TARGET}"'
+
+    def scalar(q):
+        value = prom_scalar(q)
+        return (
+            value if value is not None and math.isfinite(value) and value >= 0 else None
+        )
+
+    def counter(name, selector):
+        return scalar(f"sum(increase({name}{{{selector}}}[{STEP}s]))")
+
+    result = dict(
+        offered=counter(
+            "loadgen_requests_sent_total", f'namespace="{NS}",app="loadgen"'
+        ),
+        received=counter("app_received_total", labels),
+        successful=counter("app_requests_total", labels + ',status=~"2.."'),
+        failed=counter("app_requests_total", labels + ',status!~"2.."'),
+    )
+    for p in [50, 95, 99]:
+        result[f"p{p}_ms"] = scalar(
+            f"1000*histogram_quantile({p / 100},sum by(le)(rate(app_request_duration_seconds_bucket{{{labels}}}[{STEP}s])))"
+        )
+    return result
+
+
 def main():
     try:
         config.load_incluster_config()
@@ -59,6 +87,7 @@ def main():
             response = requests.post(
                 f"{BRAIN}/api/v1/observe",
                 json=dict(
+                    **telemetry(),
                     timestamp=stamp,
                     completed=reqs,
                     seconds=STEP,

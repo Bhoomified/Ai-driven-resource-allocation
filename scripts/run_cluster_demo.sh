@@ -6,10 +6,7 @@ export KUBECONFIG="$(mktemp)"
 if ! kind get clusters | grep -qx kubecast; then kind create cluster --name kubecast --config deploy/kind-config.yaml; fi
 kind get kubeconfig --name kubecast > "$KUBECONFIG"
 test "$(kubectl config current-context)" = kind-kubecast
-docker build -t kubecast-demo-app:dev system/demo-app
-docker build -t kubecast-loadgen:dev system/loadgen
-docker build -f system/brain/Dockerfile -t kubecast-brain:dev .
-docker build -f system/operator/Dockerfile -t kubecast-operator:dev .
+bash scripts/build_images.sh
 for i in kubecast-demo-app kubecast-loadgen kubecast-brain kubecast-operator; do kind load docker-image $i:dev --name kubecast; done
 kubectl apply -f deploy/00-namespaces.yaml
 kubectl apply -f deploy/10-prometheus.yaml -f deploy/20-app.yaml -f deploy/30-brain.yaml -f deploy/40-operator.yaml

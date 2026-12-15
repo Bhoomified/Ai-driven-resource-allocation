@@ -2,6 +2,7 @@ import os
 import time
 import math
 import threading
+from phase3.shadow import recommend
 from collections import deque
 from pathlib import Path
 
@@ -29,6 +30,13 @@ class Observation(BaseModel):
     current: int = Field(ge=1)
     timestamp: float = Field(allow_inf_nan=False)
     dry_run: bool
+    offered: float | None = Field(None, ge=0, allow_inf_nan=False)
+    received: float | None = Field(None, ge=0, allow_inf_nan=False)
+    successful: float | None = Field(None, ge=0, allow_inf_nan=False)
+    failed: float | None = Field(None, ge=0, allow_inf_nan=False)
+    p50_ms: float | None = Field(None, ge=0, allow_inf_nan=False)
+    p95_ms: float | None = Field(None, ge=0, allow_inf_nan=False)
+    p99_ms: float | None = Field(None, ge=0, allow_inf_nan=False)
 
 
 @app.get("/")
@@ -91,6 +99,7 @@ def observe(o: Observation):
             desired=want,
             controller="recent peak fallback",
         )
+        frame.update(recommend([*buffer, frame], capacity / 15, maximum))
         buffer.append(frame)
         seen.set(o.timestamp)
         rpm.set(frame["rpm"])
