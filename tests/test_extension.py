@@ -71,3 +71,36 @@ def test_two_lead_calibration_waits_for_target():
     assert np.array_equal(
         path_bound(y, one, one)[:90], path_bound(altered, one, one)[:90]
     )
+
+
+def test_pod_export():
+    from scripts.measure_cluster import rows
+
+    pod = dict(
+        metadata=dict(uid="pod1", creationTimestamp="start"),
+        status=dict(
+            phase="Running",
+            conditions=[dict(type="Ready", status="False", lastTransitionTime="later")],
+        ),
+    )
+    assert list(rows({"items": [pod]}, "now"))[0][5] is None
+
+
+def test_archived_evidence():
+    import json
+    from phase3.datasets import ROOT, digest
+
+    folder = ROOT / "results/extension"
+    for name, checksum in json.loads((folder / "extension.json").read_text())[
+        "files"
+    ].items():
+        assert digest(folder / name) == checksum
+    scores = pd.read_csv(folder / "models.csv")
+    assert not scores.duplicated(
+        ["source", "setting", "workload", "model", "horizon"]
+    ).any()
+    assert set(scores[scores.setting == "held-out"].workload) == {
+        f"azure_extra{i:02}" for i in range(20)
+    }
+    assert "Adaptive" not in scores[scores.setting == "zero-shot"].model.values
+    assert len(pd.read_csv(folder / "policies.csv")) == 2100

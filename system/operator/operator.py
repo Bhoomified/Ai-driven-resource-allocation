@@ -42,6 +42,7 @@ def main():
     except config.ConfigException:
         config.load_kube_config()
     apps = client.AppsV1Api()
+    autoscaling = client.AutoscalingV2Api()
     nxt = time.monotonic()
     log.info(f"scaling {NS}/{TARGET} every {STEP}s via {BRAIN} (dry run: {DRY})")
     while True:
@@ -72,6 +73,17 @@ def main():
             if not 1 <= want <= 10:
                 raise ValueError("Unsafe target")
             if want != cur and not DRY:
+                targets = autoscaling.list_namespaced_horizontal_pod_autoscaler(
+                    NS
+                ).items
+                if any(
+                    h.spec.scale_target_ref.name == TARGET
+                    and h.spec.scale_target_ref.kind == "Deployment"
+                    for h in targets
+                ):
+                    raise RuntimeError(
+                        "Refusing scale while HPA targets the same Deployment"
+                    )
                 apps.patch_namespaced_deployment_scale(
                     TARGET,
                     NS,
