@@ -29,3 +29,15 @@ def test_transfer_causality():
     assert np.array_equal(sample(y, 10, 0, 2000)[0], sample(later, 10, 0, 2000)[0])
     p = np.random.default_rng(1).random((3000, 3, 6))
     assert np.array_equal(adaptive(y, p, 10)[:2010], adaptive(later, p, 10)[:2010])
+
+
+@pytest.mark.parametrize("engine", ["sqlite", "duckdb"])
+def test_reopen(tmp_path, engine):
+    from phase3.storage import Store
+
+    s = Store(engine, tmp_path)
+    s.put([(1, 2.0, 3.0), (2, 5.0, 6.0)])
+    s.close()
+    s.open()
+    assert s.aggregate(1, 2) == (1, 2.0)
+    s.close()
