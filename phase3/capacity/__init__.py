@@ -1,4 +1,5 @@
 import os
+import psutil
 import time
 import json
 import asyncio
@@ -40,11 +41,19 @@ async def load(client, urls, kind, rps):
     duration = CONFIG["duration"]
     start = time.perf_counter()
 
+    slots = asyncio.Semaphore(16)
+    dispatched = 0
+
     async def send(i):
+        nonlocal dispatched
         due = start + i / rps
         await asyncio.sleep(max(0, due - time.perf_counter()))
         try:
-            res = await client.get(urls[i % len(urls)] + "/work", params={"i": i})
+            async with slots:
+                if time.perf_counter() - due > 0.5:
+                    return np.nan, np.nan
+                dispatched += 1
+                res = await client.get(urls[i % len(urls)] + "/work", params={"i": i})
             res.raise_for_status()
             return (time.perf_counter() - due) * 1000, res.json()["operation_ms"]
         except httpx.HTTPError:
@@ -60,6 +69,8 @@ async def load(client, urls, kind, rps):
         workers=len(urls),
         rps=rps,
         offered=n,
+        dispatched=dispatched,
+        client_dropped=n - dispatched,
         completed=ok,
         failed=n - ok,
         success_fraction=ok / n,
@@ -73,6 +84,9 @@ async def load(client, urls, kind, rps):
 
 async def run():
     records = []
+    if os.getenv("KC_SWEEP") == "1":
+        CONFIG.update(duration=5, rps=[200, 400, 650, 900])
+    startup = []
     for kind in os.environ.get("KC_SERVICES", "compute").split():
         processes = []
         urls = []
@@ -81,6 +95,7 @@ async def run():
                 for workers in CONFIG["workers"]:
                     port = 18700 + workers
                     url = f"http://127.0.0.1:{port}"
+                    began = time.perf_counter()
                     proc = subprocess.Popen(
                         [
                             sys.executable,
@@ -108,9 +123,29 @@ async def run():
                         await asyncio.sleep(0.1)
                     else:
                         raise TimeoutError(kind)
+                    startup.append(
+                        dict(
+                            service=kind,
+                            worker=workers,
+                            seconds=time.perf_counter() - began,
+                        )
+                    )
+                    pd.DataFrame(startup).to_csv(OUT / "startup.csv", index=False)
                     urls.append(url)
                     for rate in CONFIG["rps"]:
-                        records.append(await load(client, urls, kind, rate))
+                        servers = [psutil.Process(p.pid) for p in processes]
+
+                        def cpu():
+                            return sum(sum(p.cpu_times()[:2]) for p in servers)
+
+                        before = cpu()
+                        record = await load(client, urls, kind, rate)
+                        record.update(
+                            worker_cpu_s=cpu() - before,
+                            worker_end_rss_mb=sum(p.memory_info().rss for p in servers)
+                            / 1e6,
+                        )
+                        records.append(record)
                         df = pd.DataFrame(records)
                         df.to_csv(OUT / "profiles.csv", index=False)
                         estimate(df).to_csv(OUT / "capacity.csv", index=False)

@@ -1,0 +1,11 @@
+service,workers,highest_passing_rps
+compute,1,400
+compute,2,400
+mongo,1,400
+mongo,2,400
+postgres,1,400
+postgres,2,400
+redis,1,650
+redis,2,200
+timescale,1,400
+timescale,2,400
