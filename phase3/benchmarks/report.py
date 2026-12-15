@@ -7,6 +7,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 from phase3.datasets import OUT, digest
 from phase3.storage import metadata
+from phase3.forecasting import PROFILE
 
 
 def run():
@@ -46,7 +47,7 @@ def run():
     fig.savefig(OUT / "policies.pdf")
     fig.savefig(OUT / "policies.png", dpi=300)
     manifest = dict(
-        profile="standard",
+        profile=PROFILE,
         seed=42,
         python=platform.python_version(),
         machine=platform.machine(),
@@ -57,7 +58,7 @@ def run():
                 "torch",
                 "optuna",
                 "catboost",
-                "xgboost-cpu",
+                "xgboost-cpu" if platform.system() == "Linux" else "xgboost",
                 "lightgbm",
                 "duckdb",
                 "numpy",
