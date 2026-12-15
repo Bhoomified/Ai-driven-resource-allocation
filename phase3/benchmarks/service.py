@@ -68,11 +68,10 @@ def work(i: int = Query(ge=0, le=1000000)):
         hashlib.pbkdf2_hmac("sha256", str(i).encode(), b"benchmark", 12000)
     elif KIND == "postgres":
         if write:
-            with db.transaction():
-                db.execute(f"update {TABLE} set v=%s where i=%s", (i % 17, key))
+            db.execute(f"update {TABLE} set v=%s where i=%s", (i % 17, key))
         elif i % 2:
             db.execute(
-                f"select a.v,b.v from {TABLE} a join {TABLE} b on b.i=(a.i+1)%1000 where a.i=%s",
+                f"select a.v,b.v from {TABLE} a join {TABLE} b on b.i=mod(a.i+1,1000) where a.i=%s",
                 (key,),
             ).fetchone()
         else:

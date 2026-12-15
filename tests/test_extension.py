@@ -59,3 +59,15 @@ def test_cpu_endpoint(monkeypatch):
     with TestClient(service.app) as client:
         assert client.get("/work?i=1").json()["operation_ms"] > 0
         assert client.get("/work?i=-1").status_code == 422
+
+
+def test_two_lead_calibration_waits_for_target():
+    from phase3.benchmarks.policies import path_bound
+
+    y = np.arange(150.0)
+    altered = y.copy()
+    altered[90:] *= 10
+    one = np.ones(145)
+    assert np.array_equal(
+        path_bound(y, one, one)[:90], path_bound(altered, one, one)[:90]
+    )
