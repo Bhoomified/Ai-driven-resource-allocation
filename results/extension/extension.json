@@ -1,0 +1,32 @@
+{
+  "profile": "standard",
+  "seed": 42,
+  "python": "3.11.18",
+  "machine": "x86_64",
+  "versions": {
+    "pandas": "3.1.2",
+    "torch": "2.15.0+cpu",
+    "optuna": "5.1.0",
+    "catboost": "1.2.10",
+    "xgboost-cpu": "3.2.0",
+    "lightgbm": "4.7.0",
+    "duckdb": "2.0.1",
+    "numpy": "2.4.6"
+  },
+  "files": {
+    "capacity.csv": "50df7e3e95e056a0726af0a0914f7b200e9b0573ea0c925be3867139733bce10",
+    "curves.csv": "8c99f8ec930e06dacf5661f9ab0da654d4479f392d6d65fa271d6ee4804458f8",
+    "database_benchmarks.csv": "b6ef7c87b5fec35f0346ac7c342445a0e4e1ee57cf24df4d735aaed82dd535ae",
+    "database_resource_usage.csv": "a474946363485454d3d66640adcb7c243b6de2a58e53a42a0368f1105e512a0f",
+    "datasets.csv": "d9e9f4dd6b1a72b3272171d7e46b66358ea3003094e6c9f9f7ff7066d8c56f55",
+    "ingestion_latency.csv": "f48912d0174cdfea237b0445679f7c862d514c9db41cee9a0ee2f1f2c3ec90ce",
+    "models.csv": "80b08cfbffc22909559fdf90bd245dd34ed311984c5888b9939e9e3a1edd3b5c",
+    "paired.csv": "533d96b6c60e20a994dc45e360dc305e8d2b470bd31cdaf4b453e7a4549080c1",
+    "policies.csv": "8041e66d8ee649928a8636fe9627b440c9b0c124ced4203e2be8426b1926c41a",
+    "profiles.csv": "8763c3b05d1a997375c6a175429d82acef187628d71d5caa3fc65a920c52a682",
+    "query_latency.csv": "ef70b7e54b2e6ec5d1e214e877c4c58c259a60e1fb99bdb780102c10fb1e567c",
+    "scaling.csv": "d017d276b815eaae8c9ba93a1bfe2b8871ad1728b1df5e5d78c40abf4fdec1f5",
+    "transfer.csv": "4a5d4115fcc44acc266bc4c9e003888ef2ddc87ef5a147a778079bbef602d3dd",
+    "trials.csv": "5acba23923efa9c585c0db962d9a0e224efc0a2083904ccc281ed44c807e53f8"
+  }
+}

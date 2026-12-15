@@ -1,4 +1,5 @@
 """Run with the Phase 3 service listening on port 8010 and Chromium installed."""
+
 from pathlib import Path
 from shutil import which
 from playwright.sync_api import sync_playwright
@@ -16,15 +17,22 @@ with sync_playwright() as pw:
             page.set_content(Path("results/phase3/dashboard.html").read_text())
         else:
             page.goto(url)
-        assert page.locator("nav button").count() == 11
+        assert page.locator("nav button").count() == 16
         page.select_option("#trace", "azure_app4")
         page.click("#theme")
         page.click("#play")
-        page.wait_for_function("Number(document.querySelector('#seek').value)>180", timeout=5000)
+        page.wait_for_function(
+            "Number(document.querySelector('#seek').value)>180", timeout=5000
+        )
         for button in page.locator("nav button").all():
             button.click()
             assert page.locator("h1").inner_text() == button.inner_text()
             assert page.locator("#view").inner_text()
+        page.get_by_text("Model Transfer", exact=True).first.click()
+        for setting in ("within", "zero-shot", "few-shot", "held-out"):
+            page.select_option('[aria-label="Protocol"]', setting)
+            page.select_option('[aria-label="Inspect"]', "MLP")
+            assert page.locator("#view svg").count() == 2
         assert not errors, errors
         print(url, "passed")
     browser.close()

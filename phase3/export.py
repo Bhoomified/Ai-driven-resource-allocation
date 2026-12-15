@@ -8,6 +8,18 @@ data = {
     k: json.loads(pd.read_csv(OUT / f"{k}.csv").round(5).to_json(orient="records"))
     for k in ("forecast", "summary", "effects", "sequence")
 }
+for name in (
+    "transfer",
+    "scaling",
+    "datasets",
+    "trials",
+    "curves",
+    "database_benchmarks",
+    "paired",
+    "profiles",
+):
+    df = pd.read_csv(ROOT / "results/extension" / f"{name}.csv")
+    data[name] = json.loads(df.round(6).to_json(orient="records"))
 data["traces"] = {}
 for path in sorted(OUT.glob("azure_app*/replay.csv")):
     df = pd.read_csv(path).drop(columns=["actual"])
