@@ -8,10 +8,11 @@ Every STEP_SECONDS (one "trace minute" in the demo, one real minute in productio
 
 It is a plain loop on purpose: easy to read, easy to debug, no framework needed.
 """
+
 import logging
 import os
 import time
-from datetime import datetime, timezone
+
 
 import requests
 from kubernetes import client, config
@@ -19,14 +20,16 @@ from kubernetes import client, config
 NS = os.getenv("TARGET_NAMESPACE", "kubecast-demo")
 TARGET = os.getenv("TARGET_DEPLOYMENT", "kubecast-app")
 PROM = os.getenv("PROMETHEUS_URL", "http://prometheus.monitoring.svc:9090").rstrip("/")
-BRAIN = os.getenv("BRAIN_URL", "http://kubecast-brain.kubecast-system.svc:8000").rstrip("/")
+BRAIN = os.getenv("BRAIN_URL", "http://kubecast-brain.kubecast-system.svc:8000").rstrip(
+    "/"
+)
 STEP = int(os.getenv("STEP_SECONDS", "15"))
 DRY = os.getenv("DRY_RUN", "0") == "1"
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("kubecast-operator")
 
 
-def prom_scalar(q, default=0.0):
+def prom_scalar(q, default=None):
     r = requests.get(f"{PROM}/api/v1/query", params={"query": q}, timeout=3)
     r.raise_for_status()
     res = r.json()["data"]["result"]
@@ -43,18 +46,42 @@ def main():
     log.info(f"scaling {NS}/{TARGET} every {STEP}s via {BRAIN} (dry run: {DRY})")
     while True:
         try:
-            reqs = prom_scalar(f'sum(increase(app_requests_total{{namespace="{NS}"}}[{STEP}s]))')
-            vt = prom_scalar("max(loadgen_virtual_time_seconds)", -1)
-            ts = datetime.fromtimestamp(vt, timezone.utc) if vt > 0 else datetime.now(timezone.utc)
-            cur = apps.read_namespaced_deployment_scale(TARGET, NS).spec.replicas or 0
-            out = requests.post(f"{BRAIN}/api/observe", json={"ts": ts.replace(tzinfo=None).isoformat(),
-                                                              "requests": reqs, "current_pods": cur}, timeout=5).json()
-            want = int(out["desired"])
+            selector = f'app_requests_total{{namespace="{NS}",app="{TARGET}"}}'
+            stamp = prom_scalar(f"min(timestamp({selector}))")
+            if stamp is None or time.time() - stamp > STEP:
+                raise RuntimeError("Missing or stale counters")
+            reqs = prom_scalar(f"sum(increase({selector}[{STEP}s]))")
+            if reqs is None:
+                raise RuntimeError("No completed request estimate")
+            dep = apps.read_namespaced_deployment(TARGET, NS)
+            cur = dep.spec.replicas
+            response = requests.post(
+                f"{BRAIN}/api/v1/observe",
+                json=dict(
+                    timestamp=stamp,
+                    completed=reqs,
+                    seconds=STEP,
+                    current=cur,
+                    ready=dep.status.ready_replicas or 0,
+                    dry_run=DRY,
+                ),
+                timeout=5,
+            )
+            response.raise_for_status()
+            want = int(response.json()["desired"])
+            if not 1 <= want <= 10:
+                raise ValueError("Unsafe target")
             if want != cur and not DRY:
-                apps.patch_namespaced_deployment_scale(TARGET, NS, {"spec": {"replicas": want}})
-            peak = max(out["forecast"]["q90"]) if out.get("forecast") else None
-            log.info(f"t={ts:%m-%d %H:%M} load={reqs:.0f} q90peak={peak} pods {cur}->{want}")
-        except Exception as exc:                      # keep looping whatever happens
+                apps.patch_namespaced_deployment_scale(
+                    TARGET,
+                    NS,
+                    {
+                        "metadata": {"resourceVersion": dep.metadata.resource_version},
+                        "spec": {"replicas": want},
+                    },
+                )
+            log.info("completed estimate %.1f pods %s -> %s", reqs, cur, want)
+        except Exception as exc:  # keep looping whatever happens
             log.error(f"tick failed: {exc}")
         nxt += STEP
         time.sleep(max(0.0, nxt - time.monotonic()))

@@ -2,7 +2,10 @@
 # Full cluster demo on your laptop (needs Docker, kind, kubectl). About 10 minutes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-kind create cluster --name kubecast --config deploy/kind-config.yaml || true
+if ! kind get clusters | grep -qx kubecast; then kind create cluster --name kubecast --config deploy/kind-config.yaml; fi
+export KUBECONFIG="$(mktemp)"
+kind get kubeconfig --name kubecast > "$KUBECONFIG"
+test "$(kubectl config current-context)" = kind-kubecast
 docker build -t kubecast-demo-app:dev system/demo-app
 docker build -t kubecast-loadgen:dev system/loadgen
 docker build -f system/brain/Dockerfile -t kubecast-brain:dev .

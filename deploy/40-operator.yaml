@@ -7,7 +7,12 @@ kind: Role
 metadata: {name: kubecast-scale, namespace: kubecast-demo}
 rules:
   - apiGroups: ["apps"]
-    resources: ["deployments", "deployments/scale"]
+    resources: ["deployments"]
+    resourceNames: ["kubecast-app"]
+    verbs: ["get"]
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    resourceNames: ["kubecast-app"]
     verbs: ["get", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -35,7 +40,7 @@ spec:
             - {name: TARGET_NAMESPACE, value: kubecast-demo}
             - {name: TARGET_DEPLOYMENT, value: kubecast-app}
             - {name: STEP_SECONDS, value: "15"}
-            - {name: DRY_RUN, value: "0"}
+            - {name: DRY_RUN, value: "1"}
           resources:
             requests: {cpu: 50m, memory: 64Mi}
             limits: {memory: 128Mi}

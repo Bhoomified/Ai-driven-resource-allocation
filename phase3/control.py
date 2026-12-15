@@ -29,6 +29,7 @@ def simulate(load, median, upper, policy, delays, table=None, rng=None):
     pending, rows = [], []
     stable = 0
     previous = None
+    change = 0
     for t, (y, mid, high) in enumerate(zip(load, median, upper, strict=True)):
         ready += pending.count(t)
         pending = [due for due in pending if due > t]
