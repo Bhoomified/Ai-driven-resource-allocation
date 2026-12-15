@@ -51,3 +51,38 @@ def test_shadow_never_writes(monkeypatch):
             )
         )
     assert row["shadow_desired"] == 10 and row["desired"] == 1
+
+
+def test_followup_accounting():
+    import pandas as pd
+    from phase3.datasets import ROOT
+
+    folder = ROOT / "results/followup"
+    p = pd.read_csv(folder / "profiles.csv")
+    assert len(p) == 40
+    assert (p.dispatched + p.client_dropped == p.offered).all()
+    assert (p.completed + p.failed == p.offered).all()
+    assert (p.completed <= p.dispatched).all()
+    assert p.offered.sum() == 107500 and p.completed.sum() == 92572
+    r = pd.read_csv(folder / "requests.csv")
+    trace = pd.read_csv(ROOT / "data/processed/azure_app1.csv")
+    np.testing.assert_array_equal(
+        r.groupby("step").size().to_numpy(), (trace.y[:18] * 0.005).round().to_numpy()
+    )
+    assert r.status.eq(200).all()
+    frames = pd.read_json(folder / "observations.jsonl", lines=True)
+    assert frames.dry_run.all() and frames.timestamp.is_monotonic_increasing
+    assert frames.shadow_desired.notna().sum() == 6
+    np.testing.assert_allclose(frames.rpm, frames.completed * 60 / frames.seconds)
+
+
+def test_aws_score_pairs():
+    import pandas as pd
+    from phase3.datasets import ROOT
+
+    scores = pd.read_csv(ROOT / "results/followup/elb.csv")
+    assert (
+        len(scores) == 48 and scores.groupby("horizon_minutes").n.nunique().eq(1).all()
+    )
+    assert scores.coverage80.between(0, 1).all()
+    np.testing.assert_allclose(scores.relative_mae * scores.naive_wape, scores.wape)

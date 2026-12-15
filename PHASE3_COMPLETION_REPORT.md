@@ -1,3 +1,7 @@
+# Current follow-up
+
+See [independent AWS validation, overload and Docker integration](docs/research/FOLLOWUP.md). All 32 tests passed with 21 dependency warnings. The current dashboard has 17 browser-tested views. A Docker-only integration verified 641 successful HTTP requests, 17 Prometheus observation frames and six advisory predictions. This is not a completed cluster trial. See [outstanding requirements](PENDING_EXPERIMENTS.md). Earlier milestones follow.
+
 # Extension status
 
 The extension adds 160 completed tuning trials, 1,255 forecast score rows, 2,100 matched simulations, 12,000 successful local HTTP requests, five storage benchmarks and five dashboard views. All 27 tests passed. The HTTP and disconnected browser checks passed. The two new notebooks ran locally, including a CPU checkpoint restart. The standalone smoke workflow completed. The [extension manuscript](docs/research/UPDATED_PAPER.md) supersedes the earlier draft for these experiments. The remaining sections describe the original Phase 3 baseline.

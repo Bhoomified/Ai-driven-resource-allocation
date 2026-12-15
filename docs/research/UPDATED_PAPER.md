@@ -50,6 +50,12 @@ Cross six demand series with five service profiles, five matched delay seeds and
 
 Average services and seeds within each workload before resampling six whole workloads in 10,000 paired bootstrap draws. Combined minus Reactive averaged −4.32 percentage points with a descriptive 95% interval of −10.90 to +0.12. Combined minus Readiness averaged −3.19 points and +1,144 pod-minutes. The latter comparison changes both forecast and controller. Apply paired Wilcoxon tests and Holm correction over 26 comparisons. The minimum adjusted p-value was 0.8125. These exploratory workload blocks may still share temporal structure and are not independent datasets.
 
+## External replication and system checks
+
+On a separate AWS load-balancer series from the Numenta Anomaly Benchmark, the neural model's ten-minute central interval covered 7.83% of 869 observations under transfer from Azure. Target recalibration raised coverage to 82.28%. WAPE changed from 69.22% to 67.31%, compared with 63.85% for local training. These forecasts use five-minute bins and 30 observations of context. We report them separately from the minute-resolution Azure results.
+
+An overload sweep found that most missing completions arose before dispatch. A separate fixed-worker Docker run served 641 requests with p95 client latency of 36.1 ms. The two-lead shadow policy made recommendations only. The [follow-up methods and intervals](FOLLOWUP.md) document the source, exclusions, paired time blocks and experimental boundaries.
+
 ## Interpretation
 
 The main finding is a transfer calibration failure and a substantial recovery after a short adaptation interval. The scaling study shows resource tradeoffs under modeled capacity loss. It cannot justify a universal policy ranking. In particular, the blend did not consistently improve held-out accuracy. No service exceeded the largest offered rate in the short profiling sweep. [Live validation](LIVE_CLUSTER_EVALUATION.md), [novelty limitations](NOVELTY_VALIDATION.md) and the [claim matrix](CLAIM_EVIDENCE_MATRIX.md) bound the conclusions. The [reproduction guide](RESEARCH_REPRODUCIBILITY_GUIDE.md) points to the archived observations.
