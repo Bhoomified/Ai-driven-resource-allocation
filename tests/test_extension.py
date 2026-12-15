@@ -18,3 +18,14 @@ def test_access_log():
         ]
     )
     assert rows.errors.sum() == 1 and np.isnan(rows.target_value[1])
+
+
+def test_transfer_causality():
+    from phase3.forecasting import sample, adaptive
+
+    y = np.arange(3000.0)
+    later = y.copy()
+    later[2000:] *= 5
+    assert np.array_equal(sample(y, 10, 0, 2000)[0], sample(later, 10, 0, 2000)[0])
+    p = np.random.default_rng(1).random((3000, 3, 6))
+    assert np.array_equal(adaptive(y, p, 10)[:2010], adaptive(later, p, 10)[:2010])
