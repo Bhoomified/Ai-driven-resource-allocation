@@ -12,8 +12,8 @@ strong{font-size:23px;letter-spacing:-.8px}aside strong{display:block;margin:0 1
 <h1 id="title"></h1><div id="transport" class="row"><button id="play">Play</button><input aria-label="Replay minute" type="range" id="seek" min="0" max="4316" value="180"><output id="clock"></output></div><div id="view"></div></main>
 <script>
 const data=/*DATA*/, $=id=>document.getElementById(id)
-const pages=['Overview','Live Kubernetes Cluster','Workload Explorer','Forecasting Intelligence','Scaling Intelligence','Policy Comparison','Model Laboratory','Experimental Research','Drift and Reliability','Research Reports','Settings','Dataset Explorer','Database Laboratory','Application Workloads','Model Transfer','Research Comparison']
-let dataset=0,service='compute',setting='held-out',lead=10,engine='LightGBM',region=2019,tab='scaling'
+const pages=['Overview','Live Kubernetes Cluster','Workload Explorer','Forecasting Intelligence','Scaling Intelligence','Policy Comparison','Model Laboratory','Experimental Research','Drift and Reliability','Research Reports','Settings','Dataset Explorer','Database Laboratory','Application Workloads','Model Transfer','Research Comparison','AWS Validation']
+let awsLead=10,dataset=0,service='compute',setting='held-out',lead=10,engine='LightGBM',region=2019,tab='scaling'
 let page=0,playing=false,speed=1,cluster=null
 const fmt=x=>typeof x==='number'?x.toLocaleString('en',{maximumFractionDigits:5}):String(x)
 const escapeText=s=>fmt(s).replaceAll('&','&amp;').replaceAll('<','&lt;')
@@ -21,7 +21,7 @@ function table(rows){return '<section><table><tr>'+Object.keys(rows[0]).map(k=>'
 function cards(obj){return '<div class="row">'+Object.entries(obj).map(([k,v])=>'<article><small>'+k+'</small><strong>'+fmt(v)+'</strong></article>').join('')+'</div>'}
 function chart(rows,keys,label){
  const colors=['var(--accent)','var(--ok)','#c27d22','#c15167'],top=Math.max(1,...rows.flatMap(r=>keys.map(k=>r[k])))
- return '<section><strong>'+label+'</strong><p>'+keys.map((k,i)=>'<em style="color:'+colors[i]+'">● '+k+'</em>').join('　')+'</p><svg role="img" aria-label="'+label+'" viewBox="0 0 920 275">'+[0,.5,1].map(v=>'<path stroke="var(--line)" d="M85 '+(250-v*220)+'h825"/><text fill="var(--muted)" y="'+(255-v*220)+'">'+fmt(Math.round(top*v))+'</text>').join('')+keys.map((k,i)=>'<polyline fill="none" stroke="'+colors[i]+'" stroke-width="2.5" points="'+rows.map((r,j)=>(85+j*825/Math.max(1,rows.length-1))+','+(250-220*r[k]/top)).join(' ')+'"/>').join('')+'</svg><small>'+rows[0].origin+' → '+rows.at(-1).origin+' · one point per trace minute</small></section>'
+ return '<section><strong>'+label+'</strong><p>'+keys.map((k,i)=>'<em style="color:'+colors[i]+'">● '+k+'</em>').join('　')+'</p><svg role="img" aria-label="'+label+'" viewBox="0 0 920 275">'+[0,.5,1].map(v=>'<path stroke="var(--line)" d="M85 '+(250-v*220)+'h825"/><text fill="var(--muted)" y="'+(255-v*220)+'">'+fmt(Number((top*v).toPrecision(3)))+'</text>').join('')+keys.map((k,i)=>'<polyline fill="none" stroke="'+colors[i]+'" stroke-width="2.5" points="'+rows.map((r,j)=>(85+j*825/Math.max(1,rows.length-1))+','+(250-220*r[k]/top)).join(' ')+'"/>').join('')+'</svg><small>'+rows[0].origin+' → '+rows.at(-1).origin+' · equally spaced samples</small></section>'
 }
 function select(label,values,value,action){
  return '<label>'+label+' <select aria-label="'+label+'" onchange="'+action+';draw()">'+values.map(v=>'<option '+(v==value?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'
@@ -51,6 +51,18 @@ function transferPanel(){
  table(rows.map(({model,wape,relative_mae,coverage80,train_s,inference_us,model_bytes})=>({model,wape,relative_mae,coverage80,train_s,inference_us,model_bytes})))+
  '<h2>'+engine+' · validation trials</h2>'+table(trials)+(engine==='MLP'?chart(curve,['loss'],'Neural validation loss · trial 0'):'')
 }
+function aws(){
+ const rows=data.elb.filter(x=>x.horizon_minutes===awsLead)
+ const selected=rows.filter(x=>x.model==='MLP')
+ const percentages=Object.fromEntries(selected.map(r=>[r.protocol,(r.coverage80*100).toFixed(1)+'%']))
+ const blocks=data.blocks.filter(x=>x.horizon===awsLead)
+ return select('Forecast lead',[5,10,15,30],awsLead,'awsLead=+this.value')+
+ '<p>Minutes ahead · NAB load balancer · April 2014 · 4,032 five-minute observations. Windows crossing gaps excluded.</p>'+
+ '<h2>Neural forecast · 80% interval coverage</h2>'+cards(percentages)+
+ '<section>'+selected.map(r=>'<p>'+r.protocol+'</p><div style="height:16px;background:var(--line);position:relative"><div style="background:var(--ok);height:100%;width:'+100*r.coverage80+'%"></div><i style="position:absolute;left:80%;top:-4px;height:24px;border-left:2px solid var(--ink)"></i></div>').join('')+'<p>Vertical marks show nominal coverage. Few-shot calibration uses one day of local observations.</p></section>'+
+ table(rows.map(({protocol,model,n,wape,relative_mae,coverage80,width80})=>({protocol,model,n,wape,relative_mae,coverage80,width80})))+
+ '<h2>Paired block sensitivity</h2><p>Neural model minus its zero-shot result · descriptive 95% intervals. Differences are fractions.</p>'+table(blocks)
+}
 function research(){
  const tabs=['scaling','paired','transfer','database_benchmarks','profiles']
  return '<div class="row">'+tabs.map(t=>'<button class="'+(tab===t?'active':'')+'" onclick="tab=this.dataset.name;draw()" data-name="'+t+'">'+t.replace('_',' ')+'</button>').join('')+'</div>'+
@@ -68,7 +80,7 @@ function draw(){
  if(page>=11)$('source').textContent='DATA AND EXPERIMENTS  /  ARCHIVED RESULTS'
  const panels=[
  ()=>cards({'Trace requests / min':r.demand,'Ready pods':r.ready,'Pending pods':r.pending,'Desired pods':r.desired})+chart(rows,['demand'],'Azure Functions · requests / min')+'<p>Readiness controller · seed 0 · simulated startup 2–3 minutes. Desired replicas apply after the current observation.</p>',
- ()=>cluster?'<p>Completed request estimates from counter increases. Timestamps are Unix seconds. Offered traffic is unavailable.</p>'+table(cluster.slice(-12).reverse()):'<section>No fresh cluster data. Replay is never substituted for live measurements.</section>',
+ ()=>cluster?'<p>Counter increases are estimates per interval. Timestamps are Unix seconds. The shadow target is advisory only. Null indicates unavailable data.</p>'+table(cluster.slice(-12).reverse().map(({timestamp,offered,received,completed,rpm,ready,current,desired,shadow_desired,p95_ms})=>({timestamp,offered,received,completed,rpm,ready,current,desired,shadow_desired,p95_ms}))):'<section>No fresh cluster data. Replay is never substituted for live measurements.</section>',
  ()=>chart(rows,['demand'],'Observed trace demand')+table(rows.slice(-10).map(({origin,demand})=>({origin,demand}))),
  ()=>chart(rows,['q10','q50','q90'],'Forecast by issue time · 3 minutes ahead')+'<p>Target '+r.target+' · requests per trace minute</p>'+cards({q10:r.q10,q50:r.q50,q90:r.q90,q98:r.q98}),
  ()=>chart(rows,['ready','desired','pending'],'Replica lifecycle')+cards({'Allocated pods':r.allocated,'Shortfall (requests)':r.deficit}),
@@ -80,8 +92,9 @@ function draw(){
  ()=>'<section>Trace minutes per second <select aria-label="Playback speed" onchange="speed=+this.value">'+[1,4,12,60].map(v=>'<option '+(v===speed?'selected':'')+'>'+v+'</option>').join('')+'</select><p>Playback affects this browser only. Cluster controls are disabled.</p></section>'
 ,explorer,
  ()=>'<p>Local measurements · 1,200 records per engine · concurrent 60-row range aggregates. Client memory excludes database servers. File size applies to embedded stores.</p>'+table(data.database_benchmarks),
- ()=>select('Service',['compute','postgres','mongo','redis','timescale'],service,'service=this.value')+'<p>Local HTTP workers · 2-second load steps. Database requests use 80% reads and 20% writes. Compute uses CPU work only. No cluster replicas were measured.</p>'+table(data.profiles.filter(x=>x.service===service)),
- transferPanel,research
+ ()=>select('Service',['compute','postgres','mongo','redis','timescale'],service,'service=this.value')+'<p>Local HTTP workers · 2-second load steps. Database requests use 80% reads and 20% writes. Compute uses CPU work only. No cluster replicas were measured.</p>'+table(data.profiles.filter(x=>x.service===service))+
+ '<h2>Overload sweep</h2><p>Five-second steps · 16 concurrent sends. Client drops count toward failed offers. Latency includes queueing before dispatch.</p>'+table(data.sweep.filter(x=>x.service===service)),
+ transferPanel,research,aws
  ]
  $('view').innerHTML=panels[page]()
 }

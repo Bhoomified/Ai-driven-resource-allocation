@@ -17,7 +17,7 @@ with sync_playwright() as pw:
             page.set_content(Path("results/phase3/dashboard.html").read_text())
         else:
             page.goto(url)
-        assert page.locator("nav button").count() == 16
+        assert page.locator("nav button").count() == 17
         page.select_option("#trace", "azure_app4")
         page.click("#theme")
         page.click("#play")
@@ -28,6 +28,8 @@ with sync_playwright() as pw:
             button.click()
             assert page.locator("h1").inner_text() == button.inner_text()
             assert page.locator("#view").inner_text()
+        page.select_option('[aria-label="Forecast lead"]', "30")
+        assert page.locator("#view table").count() == 2
         page.get_by_text("Model Transfer", exact=True).first.click()
         for setting in ("within", "zero-shot", "few-shot", "held-out"):
             page.select_option('[aria-label="Protocol"]', setting)

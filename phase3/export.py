@@ -20,6 +20,9 @@ for name in (
 ):
     df = pd.read_csv(ROOT / "results/extension" / f"{name}.csv")
     data[name] = json.loads(df.round(6).to_json(orient="records"))
+for name, file in (("elb", "elb"), ("blocks", "blocks"), ("sweep", "profiles")):
+    frame = pd.read_csv(ROOT / "results/followup" / f"{file}.csv")
+    data[name] = json.loads(frame.round(6).to_json(orient="records"))
 data["traces"] = {}
 for path in sorted(OUT.glob("azure_app*/replay.csv")):
     df = pd.read_csv(path).drop(columns=["actual"])
