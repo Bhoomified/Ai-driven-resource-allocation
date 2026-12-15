@@ -7,3 +7,14 @@
 |SafeQ uses additional reserve|runs.csv and effects.csv|Simulated pods|
 |Adaptive selection beats a fixed model consistently|sequence.csv|Unsupported|
 |The controller improves real tail latency|No paired cluster runs|Unverified|
+
+## Extension evidence
+
+|Statement|Files under results/extension|Scope|
+|---|---|---|
+|Transfer calibration improves after one day|transfer.csv, models.csv|Single 2021 aggregate, point-model residuals|
+|Model tuning executed|trials.csv, curves.csv|160 trials, standard CPU profile|
+|Five storage engines accepted identical rows|database_benchmarks.csv, ingestion_latency.csv, query_latency.csv|Local short test, client reconnection|
+|Five service profiles passed 400 requests/s|profiles.csv, capacity.csv|Two-second steps, no saturation estimate|
+|Combined controller improves every workload|policies.csv, paired.csv|Unsupported|
+|Combined controller improves Kubernetes latency|No live run|Unsupported|

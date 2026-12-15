@@ -1,3 +1,9 @@
+# KubeCast research extension
+
+[Updated paper](docs/research/UPDATED_PAPER.md) · [Reproduction](docs/research/RESEARCH_REPRODUCIBILITY_GUIDE.md) · [Reference evidence](results/extension/) · [Offline dashboard](results/phase3/dashboard.html)
+
+The extension compares two Azure trace years, 25 original and additional 2019 applications, five service types and five telemetry stores. The sixteen dashboard views distinguish historical experiments, local measurements and simulations. See [open validation](PENDING_EXPERIMENTS.md) before interpreting the results.
+
 # KubeCast
 ### Uncertainty-aware and readiness-adaptive predictive autoscaling for Kubernetes under service-level constraints
 

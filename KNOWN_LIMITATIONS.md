@@ -1,3 +1,7 @@
+# Extension scope
+
+See [the extension study](docs/research/UPDATED_PAPER.md) and [remaining work](PENDING_EXPERIMENTS.md). The following limitations describe the earlier baseline. The updated work includes CPU checkpoint resumption, a second dataset, additional dashboard pages and targeted source verification.
+
 # Evidence boundaries
 
 - The audit was targeted. Historical paths remain for research provenance. Prior results are excluded from new comparisons. Data selection in earlier phases and prior test inspection limit generalization.

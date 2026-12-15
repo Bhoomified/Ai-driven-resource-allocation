@@ -1,3 +1,7 @@
+# Extension status
+
+The extension adds 160 completed tuning trials, 1,255 forecast score rows, 2,100 matched simulations, 12,000 successful local HTTP requests, five storage benchmarks and five dashboard views. All 27 tests passed. The HTTP and disconnected browser checks passed. The two new notebooks ran locally, including a CPU checkpoint restart. The standalone smoke workflow completed. The [extension manuscript](docs/research/UPDATED_PAPER.md) supersedes the earlier draft for these experiments. The remaining sections describe the original Phase 3 baseline.
+
 # Phase 3 completion report
 
 **Partial research prototype.** The baseline is 86134d5. The reference experiment uses 40edb53. See [metrics](docs/phase3/METRICS_REFERENCE.md), [methodology](docs/research/METHODOLOGY.md), [evidence](docs/research/CLAIM_EVIDENCE_MATRIX.md) and [draft manuscript](docs/research/PAPER.md).
