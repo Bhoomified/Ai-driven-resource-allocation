@@ -38,7 +38,7 @@ function draw(){
  ()=>chart(rows,['q10','q50','q90'],'Forecast by issue time · 3 minutes ahead')+'<p>Target '+r.target+' · requests per trace minute</p>'+cards({q10:r.q10,q50:r.q50,q90:r.q90,q98:r.q98}),
  ()=>chart(rows,['ready','desired','pending'],'Replica lifecycle')+cards({'Allocated pods':r.allocated,'Shortfall (requests)':r.deficit}),
  ()=>'<p>Mean over five applications and five delay seeds. Shortage is a fraction of minutes. Lower is better. Untrained uses the same guard as Readiness.</p>'+table(data.summary),
- ()=>'<p>Historical evaluation by lead time in minutes. Persistence and Yesterday use point forecasts repeated across quantiles.</p>'+table(data.forecast.filter(x=>x.app===name)),
+ ()=>'<p>Historical evaluation by lead time in minutes. Persistence and Yesterday use point forecasts repeated across quantiles.</p>'+table(data.forecast.filter(x=>x.app===name))+'<h2>Sequence models · 10 minutes</h2>'+table(data.sequence.filter(x=>x.app===name)),
  ()=>'<p>Readiness minus baseline · paired means with descriptive 95% application bootstrap intervals. Five applications only.</p>'+table(data.effects),
  ()=>chart(rows,['deficit'],'Simulated unmet requests')+cards({'Shortage minutes in view':rows.filter(x=>x.deficit>0).length})+'<p>Capacity pressure alone does not establish distribution drift.</p>',
  ()=>'<section>Download reproducible aggregate tables<br><br>'+['summary','forecast','effects'].map(k=>'<a download="'+k+'.json" href="data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(data[k]))+'">'+k+'</a>').join(' ')+'</section>',

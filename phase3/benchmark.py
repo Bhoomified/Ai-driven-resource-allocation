@@ -11,6 +11,8 @@ def run():
         cap = meta["capacity"]
         train = pd.read_csv(ROOT / f"data/processed/{app}.csv").y.values[:TRAIN] / cap
         table = learn(train)
+        plain = learn(train, "Q")
+        np.save(OUT / app / "plain.npy", plain)
         np.save(OUT / app / "q.npy", table)
         df = pd.read_parquet(OUT / app / "3.parquet")
         for scenario, delay in [("base", 2), ("slow", 5), ("shift", 2)]:
@@ -18,16 +20,23 @@ def run():
             if scenario == "shift":
                 factor[len(df) // 2 :] = 2
             load = df.demand.values * factor / cap
+            raw = np.load(OUT / app / "3-raw90.npy") / cap
+            median, upper = df.q50.values / cap, df.q90.values / cap
+            oracle = df.actual.values * np.r_[factor[3:], factor[-3:]] / cap
             for seed in range(5):
                 delays = np.random.default_rng(seed).integers(delay, delay + 2, len(df))
                 for policy in POLICIES:
                     a = simulate(
                         load,
-                        df.q50.values / cap,
-                        df.q90.values / cap,
+                        median,
+                        oracle
+                        if policy == "Oracle"
+                        else raw
+                        if policy == "Raw90"
+                        else upper,
                         policy,
                         delays,
-                        table,
+                        plain if policy == "Q" else table,
                     )
                     ready, pending, allocated, target, deficit, change = a.T
                     rows.append(

@@ -44,3 +44,19 @@ def test_telemetry(monkeypatch):
     assert client.post(path, json=dict(payload, seconds=0)).status_code == 422
     monkeypatch.setattr(api.time, "time", lambda: payload["timestamp"]+40)
     assert client.get("/api/v1/cluster").status_code == 503
+
+
+def test_delayed_selection():
+    from phase3.sequence import choose
+    y = np.zeros(20)
+    candidates = np.ones((20, 2, 6))
+    candidates[:, 1] = 0
+    _, chosen = choose(y, candidates, 10)
+    assert not chosen[:10].any() and chosen[10:].all()
+
+
+def test_safety_budget():
+    load = np.full(20, 9.)
+    results = simulate(load, load, load, "Budget", np.full(20, 2))
+    assert results[0, 3] == 10
+    assert np.all(results[:, 0]+results[:, 1] == results[:, 2])

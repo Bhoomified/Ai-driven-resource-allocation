@@ -1,5 +1,6 @@
 """Direct forecast origins are inclusive. Targets belong to the same partition."""
 
+import os
 import hashlib
 import json
 from pathlib import Path
@@ -9,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "results/phase3"
+OUT = Path(os.environ.get("KC_RUN", ROOT / "results/phase3"))
 TRAIN, TEST, END = 12960, 15840, 20160
 LEVELS = np.array([0.1, 0.5, 0.75, 0.9, 0.95, 0.98])
 NAMES = ["q10", "q50", "q75", "q90", "q95", "q98"]
@@ -53,7 +54,10 @@ def forecast(y, h, folder):
         model.fit(x.iloc[1440 : TRAIN - h], y[1440 + h : TRAIN])
         model.booster_.save_model(str(folder / f"{h}-{name}.txt"))
         correction = np.quantile(y[val + h] - model.predict(x.iloc[val]), q)
-        predictions.append(model.predict(x.iloc[test]) + correction)
+        raw = model.predict(x.iloc[test])
+        if name == "q90":
+            np.save(folder / f"{h}-raw90.npy", raw)
+        predictions.append(raw + correction)
         (folder / f"{h}-{name}.offset").write_text(str(correction))
     return test, np.maximum(0, np.sort(np.array(predictions).T, axis=1))
 

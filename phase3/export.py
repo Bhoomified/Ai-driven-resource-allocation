@@ -6,7 +6,7 @@ from .study import OUT, ROOT
 
 data = {
     k: json.loads(pd.read_csv(OUT / f"{k}.csv").round(5).to_json(orient="records"))
-    for k in ("forecast", "summary", "effects")
+    for k in ("forecast", "summary", "effects", "sequence")
 }
 data["traces"] = {}
 for path in sorted(OUT.glob("azure_app*/replay.csv")):
