@@ -1,0 +1,1 @@
+{"services":["compute","postgres","redis","mongo","timescale"],"workers":[1,2],"rps":[40,160,400],"duration":2,"p95_ms":50,"minimum_success":0.99}

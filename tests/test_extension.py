@@ -41,3 +41,21 @@ def test_reopen(tmp_path, engine):
     s.open()
     assert s.aggregate(1, 2) == (1, 2.0)
     s.close()
+
+
+def test_guard():
+    from phase3.capacity import guard
+
+    assert guard(5, 10, 48, 60)[0] == 5
+    assert guard(5, 1, None, 60)[0] == 5
+    assert guard(5, 30, 10, 60, 40) == (20, 58, "normal")
+
+
+def test_cpu_endpoint(monkeypatch):
+    from fastapi.testclient import TestClient
+    from phase3.benchmarks import service
+
+    monkeypatch.setattr(service, "KIND", "compute")
+    with TestClient(service.app) as client:
+        assert client.get("/work?i=1").json()["operation_ms"] > 0
+        assert client.get("/work?i=-1").status_code == 422
