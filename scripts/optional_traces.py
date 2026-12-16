@@ -1,5 +1,6 @@
 """Fetch bounded public samples and export only aggregate, non-identifying data."""
 
+import argparse
 import csv
 import gzip
 import hashlib
@@ -9,7 +10,6 @@ import math
 from pathlib import Path
 import re
 import subprocess
-import sys
 import tarfile
 import time
 from collections import Counter, defaultdict
@@ -93,7 +93,11 @@ def alibaba(path):
         )
 
 
-def fetch(name):
+def fetch(name, max_mib=None):
+    if max_mib is None:
+        max_mib = 2048 if name == "alibaba" else 256
+    if max_mib <= 0:
+        raise ValueError("Download limit must be positive")
     folder = ROOT / "data/raw"
     folder.mkdir(exist_ok=True, parents=True)
     url = URLS[name]
@@ -101,22 +105,24 @@ def fetch(name):
     path = final
     if not final.exists():
         path = final.with_suffix(".partial")
-        subprocess.run(
-            [
-                "curl",
-                "-fLSs",
-                "--retry",
-                "2",
-                "--max-filesize",
-                "268435456",
-                "--max-time",
-                "300",
-                "-o",
-                str(path),
-                url,
-            ],
-            check=True,
-        )
+        print(f"Downloading {final.name} (limit {max_mib} MiB)", flush=True)
+        try:
+            subprocess.run(
+                [
+                    "curl", "-fL", "--progress-bar", "--retry", "2",
+                    "--max-filesize", str(max_mib * 1024**2),
+                    "--max-time", "3600", "-o", str(path), url,
+                ],
+                check=True,
+            )
+        except subprocess.CalledProcessError as error:
+            path.unlink(missing_ok=True)
+            if error.returncode == 63:
+                raise SystemExit(
+                    f"Archive exceeds {max_mib} MiB. Check available disk space "
+                    f"before retrying with --max-mib {max_mib * 2}."
+                ) from None
+            raise SystemExit(f"Download failed (curl {error.returncode}).") from None
     with path.open("rb") as file:
         checksum = hashlib.file_digest(file, "sha256").hexdigest()
     with gzip.open(path, "rb") as src:
@@ -142,6 +148,10 @@ def fetch(name):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in URLS:
-        raise SystemExit("Choose nasa or alibaba")
-    fetch(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("name", choices=URLS)
+    parser.add_argument("--max-mib", type=int, help="Compressed download limit in MiB")
+    args = parser.parse_args()
+    if args.max_mib is not None and args.max_mib <= 0:
+        parser.error("--max-mib must be positive")
+    fetch(args.name, args.max_mib)

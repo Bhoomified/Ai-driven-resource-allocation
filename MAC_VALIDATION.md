@@ -65,7 +65,7 @@ kind delete cluster --name kubecast-lab
 
 ## Optional traces
 
-Run separately from the project root. Each command uses curl, checks gzip integrity and documented fields, and stores a source fingerprint and observed intervals in a new results/runs folder. Raw files stay under ignored data/raw. NASA outputs request counts and errors. Alibaba processes the first hour of the first Node archive, with CPU and memory kept separate. The compressed download limit is 256 MiB. Review publisher terms before use. No full Alibaba download is needed.
+Run separately from the project root. Each command uses curl, checks gzip integrity and documented fields, and stores a source fingerprint and observed intervals in a new results/runs folder. Raw files stay under ignored data/raw. NASA outputs request counts and errors. Alibaba processes the first hour of the first Node archive, with CPU and memory kept separate. The script downloads the entire first shard before sampling. Compressed limits are 2 GiB for Alibaba and 256 MiB for NASA. If curl reports error 63, check free space with `df -h .` before increasing the limit with `--max-mib 4096`. Review publisher terms before use. No full Alibaba download is needed.
 
 ```bash
 python3.11 scripts/optional_traces.py nasa
