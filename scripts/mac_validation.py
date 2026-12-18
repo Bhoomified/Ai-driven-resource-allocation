@@ -56,7 +56,7 @@ def summarize(folder, expected):
         raise RuntimeError("Incomplete evidence. Inspect the recorded logs.")
 
 
-def run(folder, config):
+def run(folder, config, resume=False):
     os.environ["KUBECONFIG"] = str(config)
     os.environ["KIND_EXPERIMENTAL_PROVIDER"] = "docker"
 
@@ -75,35 +75,51 @@ def run(folder, config):
     ).strip()
     if not os.environ.get("DOCKER_HOST", endpoint).startswith("unix://"):
         raise SystemExit("Use a local Docker Desktop context.")
-    if NAME in output("kind", "get", "clusters").split():
+    exists = NAME in output("kind", "get", "clusters").split()
+    if resume and not exists:
+        raise SystemExit("No kubecast-lab cluster to resume.")
+    if exists and not resume:
         raise SystemExit("kubecast-lab already exists. No cluster was changed.")
     if 'DRY_RUN, value: "1"' not in (ROOT / "deploy/40-operator.yaml").read_text():
         raise SystemExit("Expected dry-run operator configuration.")
     expected = generate(folder)
-    cmd("bash", "scripts/build_images.sh")
-    cmd(
-        "kind",
-        "create",
-        "cluster",
-        "--name",
-        NAME,
-        "--kubeconfig",
-        str(config),
-        "--wait",
-        "180s",
-    )
-    if output("kubectl", "config", "current-context").strip() != CONTEXT:
-        raise SystemExit("Unexpected context")
-    for image in ("demo-app", "operator", "loadgen", "brain"):
-        cmd("kind", "load", "docker-image", f"kubecast-{image}:dev", "--name", NAME)
-    for manifest in (
-        "00-namespaces",
-        "10-prometheus",
-        "20-app",
-        "30-brain",
-        "40-operator",
-    ):
-        print(kube("apply", "-f", f"deploy/{manifest}.yaml"))
+    if resume:
+        cmd("kind", "export", "kubeconfig", "--name", NAME, "--kubeconfig", str(config))
+        print("Waiting for cluster services", flush=True)
+        kube("-n", "kube-system", "wait", "--for=condition=Ready",
+             "pods", "--all", "--timeout=240s")
+        live = json.loads(kube("-n", SYSTEM, "get", "deployment/kubecast-operator", "-o", "json"))
+        containers = live["spec"]["template"]["spec"]["containers"]
+        if not any(c["name"] == "operator" and {"name": "DRY_RUN", "value": "1"}
+                   in c.get("env", []) for c in containers):
+            raise SystemExit("Live operator must be in dry-run mode.")
+        if kube("-n", DEMO, "get", "pod/loadgen", "--ignore-not-found", "-o", "name").strip():
+            raise SystemExit("Existing loadgen found. Preserve its results before retrying.")
+    else:
+        cmd("bash", "scripts/build_images.sh")
+        cmd(
+            "kind",
+            "create",
+            "cluster",
+            "--name",
+            NAME,
+            "--kubeconfig",
+            str(config),
+            "--wait",
+            "180s",
+        )
+        if output("kubectl", "config", "current-context").strip() != CONTEXT:
+            raise SystemExit("Unexpected context")
+        for image in ("demo-app", "operator", "loadgen", "brain"):
+            cmd("kind", "load", "docker-image", f"kubecast-{image}:dev", "--name", NAME)
+        for manifest in (
+            "00-namespaces",
+            "10-prometheus",
+            "20-app",
+            "30-brain",
+            "40-operator",
+        ):
+            print(kube("apply", "-f", f"deploy/{manifest}.yaml"))
     for ns, app in [
         ("monitoring", "prometheus"),
         (DEMO, "kubecast-app"),
@@ -113,14 +129,21 @@ def run(folder, config):
         print(
             kube("-n", ns, "rollout", "status", "deployment/" + app, "--timeout=240s")
         )
-    kube(
-        "-n",
-        DEMO,
-        "create",
-        "configmap",
-        "loadgen-trace",
-        "--from-file=trace.csv=" + str(folder / "trace.csv"),
-    )
+    existing = kube("-n", DEMO, "get", "configmap/loadgen-trace",
+                    "--ignore-not-found", "-o", "json")
+    if existing.strip():
+        trace = json.loads(existing)["data"]["trace.csv"]
+        if trace.splitlines() != (folder / "trace.csv").read_text().splitlines():
+            raise SystemExit("Existing trace differs. Leaving it unchanged.")
+    else:
+        kube(
+            "-n",
+            DEMO,
+            "create",
+            "configmap",
+            "loadgen-trace",
+            "--from-file=trace.csv=" + str(folder / "trace.csv"),
+        )
     kube("-n", DEMO, "apply", "-f", "deploy/50-loadgen.yaml")
     kube("-n", DEMO, "wait", "--for=condition=Ready", "pod/loadgen", "--timeout=180s")
     print(
@@ -187,5 +210,5 @@ if __name__ == "__main__":
     out.mkdir(parents=True)
     print("Evidence directory", out, flush=True)
     with tempfile.TemporaryDirectory() as tmp:
-        run(out, Path(tmp) / "config")
+        run(out, Path(tmp) / "config", resume="--resume" in sys.argv)
     print("Evidence ZIP:", shutil.make_archive(str(out), "zip", out))

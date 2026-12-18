@@ -53,3 +53,32 @@ def test_download_limits(tmp_path, monkeypatch):
             optional_traces.fetch(name, limit)
     assert limits == [m * 1024**2 for m in (2048, 256, 4096)]
     assert not list((tmp_path / "data/raw").iterdir())
+
+
+def test_resume_checks_live_operator_before_load(tmp_path, monkeypatch):
+    import pytest
+
+    monkeypatch.setattr(mac_validation.os, "environ", {})
+    calls = []
+    env = []
+
+    def output(args, **kwargs):
+        if args[0] == "docker":
+            return "unix:///docker.sock"
+        if args[0] == "kind":
+            return "kubecast-lab"
+        if "deployment/kubecast-operator" in args:
+            container = dict(name="operator", env=env)
+            return json.dumps(dict(spec=dict(template=dict(spec=dict(containers=[container])))))
+        if "pod/loadgen" in args:
+            return "pod/loadgen"
+        return ""
+
+    monkeypatch.setattr(mac_validation.subprocess, "check_output", output)
+    monkeypatch.setattr(mac_validation.subprocess, "run", lambda args, **kwargs: calls.append(args))
+    with pytest.raises(SystemExit, match="dry-run"):
+        mac_validation.run(tmp_path, tmp_path / "config", resume=True)
+    env.append(dict(name="DRY_RUN", value="1"))
+    with pytest.raises(SystemExit, match="Existing loadgen"):
+        mac_validation.run(tmp_path, tmp_path / "config", resume=True)
+    assert all(args[0] == "docker" or args[1] == "export" for args in calls)
