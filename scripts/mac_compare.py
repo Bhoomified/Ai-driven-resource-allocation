@@ -1,0 +1,302 @@
+"""Paired local kind experiment with native HPA and the repository ridge policy."""
+
+import argparse
+import csv
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from phase3.shadow import recommend  # noqa: E402
+
+APP = "kubecast-app"
+MS = "https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.8.0/components.yaml"
+DIGEST = "ff64d1a13b9ac3b0635f0dd985815fb44c23eed4706c04e5db1daadf6bc0a83b"
+
+
+def call(*args, data=None):
+    return subprocess.run(
+        args, input=data, stdout=subprocess.PIPE, text=True, check=True, timeout=240
+    ).stdout.strip()
+
+
+def metrics(k, install):
+    if not k(
+        "get",
+        "apiservice",
+        "v1beta1.metrics.k8s.io",
+        "--ignore-not-found",
+        "-o",
+        "name",
+    ):
+        if not install:
+            raise RuntimeError("Retry with --install-metrics for this local kind lab")
+        raw = subprocess.check_output(["curl", "-fsSL", "--max-time", "60", MS])
+        if hashlib.sha256(raw).hexdigest() != DIGEST:
+            raise RuntimeError("Metrics Server manifest checksum mismatch")
+        # kind kubelet serving certificates lack the IP SAN.
+        k(
+            "create",
+            "-f",
+            "-",
+            data=raw.decode().replace(
+                "- --secure-port=10250",
+                "- --kubelet-insecure-tls\n        - --secure-port=10250",
+            ),
+        )
+    k(
+        "wait",
+        "--for=condition=Available",
+        "apiservice/v1beta1.metrics.k8s.io",
+        "--timeout=180s",
+    )
+
+
+def workload(out):
+    with (ROOT / "data/processed/azure_app1.csv").open() as f:
+        rows = [r for r in csv.DictReader(f) if r["ts"] >= "2019-07-26 00:00"][:24]
+    if len(rows) != 24:
+        raise ValueError("Missing trace")
+    counts = []
+    with (out / "trace.csv").open("w") as f:
+        f.write("ts,y\n")
+        for i, r in enumerate(rows):
+            n = round(float(r["y"]) * (0.011 if 13 <= i < 21 else 0.004))
+            counts.append(n)
+            f.write(f"{r['ts']},{n}\n")
+    return counts
+
+
+def manifests(ns):
+    app = (ROOT / "deploy/20-app.yaml").read_text().replace("kubecast-demo", ns)
+    load = (ROOT / "deploy/50-loadgen.yaml").read_text().replace("kubecast-demo", ns)
+    load = load.replace(
+        '"--scale=0.02"',
+        f'"--scale=1", "--namespace={ns}", "--url=http://kubecast-app:8080"',
+    )
+    if '--scale=1"' not in load or "kubecast-demo" in app + load:
+        raise ValueError("Unexpected manifests")
+    return app, load
+
+
+def summarize(folder, counts, frames):
+    with (folder / "requests.csv").open() as f:
+        rows = list(csv.DictReader(f))
+    if len(rows) != sum(counts) or any(
+        sum(int(r["step"]) == i for r in rows) != n for i, n in enumerate(counts)
+    ):
+        raise ValueError("Incomplete replay")
+    good = sorted(float(r["latency_ms"]) for r in rows if r["status"] == "200")
+    return dict(
+        attempts=len(rows),
+        successful=len(good),
+        failed=len(rows) - len(good),
+        p95_success_ms=good[math.ceil(0.95 * len(good)) - 1] if good else None,
+        peak_requested=max(f["current"] for f in frames),
+        peak_ready=max(f["ready"] for f in frames),
+        sampled_ready_replica_seconds=round(
+            sum(
+                (b["elapsed"] - a["elapsed"]) * a["ready"]
+                for a, b in zip(frames, frames[1:])
+            ),
+            1,
+        ),
+    )
+
+
+def trial(k, policy, folder, counts, trace):
+    folder.mkdir()
+    ns = "kc-" + policy + "-" + secrets.token_hex(4)
+
+    def run(*args, **kwargs):
+        return k("-n", ns, *args, **kwargs)
+
+    def status(resource):
+        return json.loads(run("get", resource, APP, "-o", "json"))["status"]
+
+    app, load = manifests(ns)
+    print("Starting", policy, ns, flush=True)
+    k("create", "namespace", ns)
+    try:
+        run("create", "-f", "-", data=app)
+        run(
+            "create",
+            "configmap",
+            "loadgen-trace",
+            "--from-file=trace.csv=" + str(trace),
+        )
+        run("rollout", "status", "deployment/" + APP, "--timeout=180s")
+        if policy == "hpa":
+            run(
+                "create",
+                "-f",
+                "-",
+                data=json.dumps(
+                    {
+                        "apiVersion": "autoscaling/v2",
+                        "kind": "HorizontalPodAutoscaler",
+                        "metadata": {"name": APP},
+                        "spec": {
+                            "scaleTargetRef": {
+                                "apiVersion": "apps/v1",
+                                "kind": "Deployment",
+                                "name": APP,
+                            },
+                            "minReplicas": 1,
+                            "maxReplicas": 3,
+                            "metrics": [
+                                {
+                                    "type": "Resource",
+                                    "resource": {
+                                        "name": "cpu",
+                                        "target": {
+                                            "type": "Utilization",
+                                            "averageUtilization": 70,
+                                        },
+                                    },
+                                }
+                            ],
+                        },
+                    }
+                ),
+            )
+        time.sleep(45)
+        if policy == "hpa" and not status("hpa").get("currentMetrics"):
+            raise RuntimeError("HPA CPU metrics unavailable")
+        run("create", "-f", "-", data=load)
+        run("wait", "--for=condition=Ready", "pod/loadgen", "--timeout=120s")
+        frames = []
+        prev = 0
+        read = (
+            "import urllib.request as u;print(next(x.split()[1] for x in "
+            "u.urlopen('http://127.0.0.1:9100/metrics',timeout=3).read().decode().splitlines() "
+            "if x.startswith('loadgen_requests_sent_total ')))"
+        )
+        for attempt in range(15):
+            try:
+                run("exec", "loadgen", "--", "python", "-c", read)
+                break
+            except subprocess.CalledProcessError:
+                if attempt == 14:
+                    raise
+                time.sleep(2)
+        start = time.monotonic()
+        for i in range(32):
+            time.sleep(max(0, start + i * 15 - time.monotonic()))
+            sent = int(float(run("exec", "loadgen", "--", "python", "-c", read)))
+            now = time.monotonic()
+            dep = json.loads(run("get", "deployment", APP, "-o", "json"))
+            current = dep["spec"]["replicas"]
+            f = dict(
+                elapsed=round(now - start, 2),
+                timestamp=time.time(),
+                seconds=15,
+                ready=dep["status"].get("readyReplicas", 0),
+                current=current,
+                offered=sent - prev,
+                rps=(sent - prev) / 15,
+            )
+            prev = sent
+            if frames and policy == "ridge":
+                f.update(recommend(frames[1:] + [f], 4, 3))
+            if policy == "hpa":
+                f["hpa"] = status("hpa")
+            frames.append(f)
+            (folder / "frames.json").write_text(json.dumps(frames, indent=2))
+            print(
+                policy,
+                i,
+                "sent",
+                sent,
+                "ready",
+                f["ready"],
+                "target",
+                current,
+                flush=True,
+            )
+            if "done, results in" in run("logs", "loadgen"):
+                break
+            target = f.get("shadow_desired")
+            if target and target != current:
+                run(
+                    "scale",
+                    "deployment/" + APP,
+                    f"--replicas={target}",
+                    f"--current-replicas={current}",
+                )
+        else:
+            raise RuntimeError("Replay timeout")
+        (folder / "requests.csv").write_text(
+            run("exec", "loadgen", "--", "cat", "/results/run/requests.csv") + "\n"
+        )
+        result = summarize(folder, counts, frames)
+        if policy == "ridge" and not any(f.get("shadow_desired") for f in frames):
+            raise RuntimeError("No ridge decisions")
+        if policy == "hpa" and not any(
+            f["hpa"].get("currentMetrics") for f in frames[2:]
+        ):
+            raise RuntimeError("No CPU metrics during replay")
+        return result
+    finally:
+        print("Removing temporary namespace", ns, flush=True)
+        k("delete", "namespace", ns, "--timeout=120s")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--install-metrics", action="store_true")
+    parser.add_argument("--ridge-first", action="store_true")
+    args = parser.parse_args()
+    os.environ["KIND_EXPERIMENTAL_PROVIDER"] = "docker"
+    endpoint = call(
+        "docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"
+    )
+    if not os.getenv("DOCKER_HOST", endpoint).startswith("unix://"):
+        raise SystemExit("Local Docker required")
+    with tempfile.TemporaryDirectory() as tmp:
+        config = Path(tmp) / "config"
+        config.write_text(
+            call("kind", "get", "kubeconfig", "--name", "kubecast-lab") + "\n"
+        )
+
+        def k(*a, **kw):
+            return call(
+                "kubectl",
+                "--kubeconfig",
+                str(config),
+                "--context",
+                "kind-kubecast-lab",
+                *a,
+                **kw,
+            )
+
+        if k("get", "nodes", "-o", "name") != "node/kubecast-lab-control-plane":
+            raise SystemExit("Expected single-node kubecast-lab")
+        metrics(k, args.install_metrics)
+        out = ROOT / "results/runs" / time.strftime("compare-%Y%m%d-%H%M%S")
+        out.mkdir(parents=True)
+        counts = workload(out)
+        results = {}
+        try:
+            for policy in ["ridge", "hpa"] if args.ridge_first else ["hpa", "ridge"]:
+                results[policy] = trial(
+                    k, policy, out / policy, counts, out / "trace.csv"
+                )
+                (out / "summary.json").write_text(json.dumps(results, indent=2))
+                print(results[policy], flush=True)
+        finally:
+            suffix = "" if len(results) == 2 else "-incomplete"
+            print(shutil.make_archive(str(out) + suffix, "zip", out))
+
+
+if __name__ == "__main__":
+    main()
