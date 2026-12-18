@@ -95,3 +95,9 @@ print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU")
 ```
 
 Only resume a checkpoint you created yourself. The notebook resumes from the next epoch. KC_EPOCHS is the total target. Save a copy of the notebook with its printed validation losses. This notebook does not evaluate the test set. The earlier CPU experiments need no rerun. If the repository requires authentication, use Colab's GitHub picker with access to the repository and make sure the checkout itself is accessible to the runtime. Never put tokens in notebook code.
+
+## Incomplete replay with no shadow recommendations
+
+The first 2,948-attempt Mac run recorded 1,467 HTTP 200 responses, 1,179 timeouts and 302 client errors. Successful request p95 was 5,372.1 ms. All 14 observations were dry runs. Gaps prevented a continuous 12-sample forecast window. This run cannot establish predictive scaling performance.
+
+After the original replay finishes, run `caffeinate -i python3.11 scripts/mac_validation.py --resume --light` once. This keeps the original pod and trace, creates loadgen-light and sends 590 requests over five minutes. Treat it as a separate diagnostic. The script filters observations by the new pod start time. Both pods share the loadgen metrics label, so the original must be idle. A ZIP ending in -incomplete records a failed validation.

@@ -19,7 +19,7 @@ DEMO = "kubecast-demo"
 SYSTEM = "kubecast-system"
 
 
-def generate(folder):
+def generate(folder, scale=0.02):
     with (ROOT / "data/processed/azure_app1.csv").open() as f:
         rows = [r for r in csv.DictReader(f) if r["ts"] >= "2019-07-26 00:00"][:STEPS]
     if len(rows) != STEPS:
@@ -28,7 +28,7 @@ def generate(folder):
         writer = csv.DictWriter(f, fieldnames=["ts", "y"])
         writer.writeheader()
         writer.writerows(rows)
-    return sum(round(float(r["y"]) * 0.02) for r in rows)
+    return sum(round(float(r["y"]) * scale) for r in rows)
 
 
 def summarize(folder, expected):
@@ -56,7 +56,9 @@ def summarize(folder, expected):
         raise RuntimeError("Incomplete evidence. Inspect the recorded logs.")
 
 
-def run(folder, config, resume=False):
+def run(folder, config, resume=False, light=False):
+    pod = "loadgen-light" if light else "loadgen"
+    scale = 0.004 if light else 0.02
     os.environ["KUBECONFIG"] = str(config)
     os.environ["KIND_EXPERIMENTAL_PROVIDER"] = "docker"
 
@@ -82,7 +84,7 @@ def run(folder, config, resume=False):
         raise SystemExit("kubecast-lab already exists. No cluster was changed.")
     if 'DRY_RUN, value: "1"' not in (ROOT / "deploy/40-operator.yaml").read_text():
         raise SystemExit("Expected dry-run operator configuration.")
-    expected = generate(folder)
+    expected = generate(folder, scale)
     if resume:
         cmd("kind", "export", "kubeconfig", "--name", NAME, "--kubeconfig", str(config))
         print("Waiting for cluster services", flush=True)
@@ -93,7 +95,7 @@ def run(folder, config, resume=False):
         if not any(c["name"] == "operator" and {"name": "DRY_RUN", "value": "1"}
                    in c.get("env", []) for c in containers):
             raise SystemExit("Live operator must be in dry-run mode.")
-        if kube("-n", DEMO, "get", "pod/loadgen", "--ignore-not-found", "-o", "name").strip():
+        if kube("-n", DEMO, "get", "pod/" + pod, "--ignore-not-found", "-o", "name").strip():
             raise SystemExit("Existing loadgen found. Preserve its results before retrying.")
     else:
         cmd("bash", "scripts/build_images.sh")
@@ -144,14 +146,25 @@ def run(folder, config, resume=False):
             "loadgen-trace",
             "--from-file=trace.csv=" + str(folder / "trace.csv"),
         )
-    kube("-n", DEMO, "apply", "-f", "deploy/50-loadgen.yaml")
-    kube("-n", DEMO, "wait", "--for=condition=Ready", "pod/loadgen", "--timeout=180s")
+    manifest = ROOT / "deploy/50-loadgen.yaml"
+    if light:
+        if kube("-n", DEMO, "get", "pod/loadgen", "--ignore-not-found", "-o", "name").strip():
+            if "done, results in" not in kube("-n", DEMO, "logs", "loadgen"):
+                raise SystemExit("Original load generator has not finished.")
+        source = manifest.read_text()
+        if "  name: loadgen\n" not in source or "--scale=0.02" not in source:
+            raise SystemExit("Unexpected load generator manifest")
+        manifest = config.parent / "light.yaml"
+        manifest.write_text(source.replace("  name: loadgen\n", f"  name: {pod}\n", 1)
+                            .replace("--scale=0.02", f"--scale={scale}"))
+    kube("-n", DEMO, "create", "-f", str(manifest))
+    kube("-n", DEMO, "wait", "--for=condition=Ready", "pod/" + pod, "--timeout=180s")
     print(
         "Running 20 trace minutes at 15 seconds each. Keep this terminal open.",
         flush=True,
     )
     for i in range(84):
-        logs = kube("-n", DEMO, "logs", "loadgen")
+        logs = kube("-n", DEMO, "logs", pod)
         if "done, results in" in logs:
             break
         if i % 6 == 0:
@@ -160,7 +173,7 @@ def run(folder, config, resume=False):
     else:
         raise TimeoutError("Load generator did not finish")
     (folder / "requests.csv").write_text(
-        kube("-n", DEMO, "exec", "loadgen", "--", "cat", "/results/run/requests.csv")
+        kube("-n", DEMO, "exec", pod, "--", "cat", "/results/run/requests.csv")
     )
     (folder / "operator.log").write_text(
         kube("-n", SYSTEM, "logs", "deployment/kubecast-operator")
@@ -195,6 +208,14 @@ def run(folder, config, resume=False):
             fetch,
         )
     )
+    if light:
+        # Exclude history from the earlier replay using the new pod start time.
+        from datetime import datetime
+        stamp = kube("-n", DEMO, "get", "pod/" + pod, "-o", "jsonpath={.status.startTime}")
+        start = datetime.fromisoformat(stamp.strip()).timestamp()
+        path = folder / "observations.json"
+        frames = [f for f in json.loads(path.read_text()) if f["timestamp"] >= start]
+        path.write_text(json.dumps(frames))
     summarize(folder, expected)
 
 
@@ -210,5 +231,10 @@ if __name__ == "__main__":
     out.mkdir(parents=True)
     print("Evidence directory", out, flush=True)
     with tempfile.TemporaryDirectory() as tmp:
-        run(out, Path(tmp) / "config", resume="--resume" in sys.argv)
+        try:
+            run(out, Path(tmp) / "config", resume="--resume" in sys.argv, light="--light" in sys.argv)
+        except RuntimeError:
+            if (out / "summary.json").exists():
+                print("Incomplete ZIP:", shutil.make_archive(str(out) + "-incomplete", "zip", out))
+            raise
     print("Evidence ZIP:", shutil.make_archive(str(out), "zip", out))

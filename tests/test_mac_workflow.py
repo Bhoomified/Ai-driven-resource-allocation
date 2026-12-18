@@ -82,3 +82,10 @@ def test_resume_checks_live_operator_before_load(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="Existing loadgen"):
         mac_validation.run(tmp_path, tmp_path / "config", resume=True)
     assert all(args[0] == "docker" or args[1] == "export" for args in calls)
+
+
+def test_light_replay_preserves_trace(tmp_path):
+    mac_validation.generate(tmp_path)
+    trace = (tmp_path / "trace.csv").read_bytes()
+    assert mac_validation.generate(tmp_path, 0.004) == 590
+    assert trace == (tmp_path / "trace.csv").read_bytes()
