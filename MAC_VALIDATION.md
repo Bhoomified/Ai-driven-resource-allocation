@@ -101,3 +101,9 @@ Only resume a checkpoint you created yourself. The notebook resumes from the nex
 The first 2,948-attempt Mac run recorded 1,467 HTTP 200 responses, 1,179 timeouts and 302 client errors. Successful request p95 was 5,372.1 ms. All 14 observations were dry runs. Gaps prevented a continuous 12-sample forecast window. This run cannot establish predictive scaling performance.
 
 After the original replay finishes, run `caffeinate -i python3.11 scripts/mac_validation.py --resume --light` once. This keeps the original pod and trace, creates loadgen-light and sends 590 requests over five minutes. Treat it as a separate diagnostic. The script filters observations by the new pod start time. Both pods share the loadgen metrics label, so the original must be idle. A ZIP ending in -incomplete records a failed validation.
+
+## Light replay result
+
+[Reconstructed summary](docs/evidence/mac-light-summary.json) from the Mac replay on 18 December 2026. All 590 requests returned HTTP 200. Counts matched the scaled trace at every step. The 95th percentile was 282.3 ms.
+
+The observation export contained 65 frames including earlier activity. The load generator start timestamp was unavailable, so this reconstruction uses the final 20 consecutive positive offered counts following a zero count (01:22:26 through 01:27:11 UTC). All 20 frames showed one ready replica and dry-run mode. The shadow policy recommended one replica 17 times and two replicas three times. The predictor could use earlier idle history. No scaling was applied. The lower traffic and changed cluster conditions prevent attributing latency or success differences to the policy.
