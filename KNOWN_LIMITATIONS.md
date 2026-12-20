@@ -1,6 +1,6 @@
 # Extension scope
 
-See [the extension study](docs/research/UPDATED_PAPER.md) and [remaining work](PENDING_EXPERIMENTS.md). The following limitations describe the earlier baseline. The updated work includes CPU checkpoint resumption, a second dataset, additional dashboard pages and targeted source verification.
+See [the extension study](docs/research/draft/KubeCast.md) and [remaining work](PENDING_EXPERIMENTS.md). The following limitations describe the earlier baseline. The updated work includes CPU checkpoint resumption, a second dataset, additional dashboard pages and targeted source verification.
 
 # Evidence boundaries
 

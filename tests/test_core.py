@@ -132,8 +132,22 @@ def test_brain_step_scales_up_with_load():
     from pathlib import Path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "system" / "brain"))
     from engine import Brain, SeasonalFallback
-    b = Brain(SeasonalFallback(), capacity_per_pod=100, cost_ratio=9)
+    b = Brain(SeasonalFallback(), capacity_per_pod=100)
     out = None
     for i in range(70):
         out = b.step(f"2019-07-15 00:{i % 60:02d}", 150 + 20 * i, b.current)
+    assert out["tau"] == 0.90 and "cost_ratio" not in out
     assert out["desired"] >= 15 and out["forecast"] is not None
+
+
+def test_portable_dashboard_uses_direct_quantiles():
+    import json
+    from phase3.console import render
+
+    html = render("<main>Research Lab</main>")
+    payload = html.split("window.KUBECAST_EMBED=", 1)[1].split(";</script>", 1)[0]
+    data = json.loads(payload)
+    assert all(set(trace["policies"]) == {"75", "90", "95"} for trace in data["traces"].values())
+    assert "cost_ratio" not in html and "COST LEDGER" not in html
+    assert data["comparison"]["ridge"]["attempts"] == 1113
+    assert data["research"].endswith("Research Lab</main>")

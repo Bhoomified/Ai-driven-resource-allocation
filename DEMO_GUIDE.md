@@ -1,6 +1,8 @@
 # Demonstration and viva
 
-1. In Overview choose azure_app1, play and scrub. Trace time advances independently of wall time. Compare the number ready with the number desired. A decision cannot repair a shortfall in the minute already served.
+Start with the replay controls on Overview. Open Kubernetes Results for the recorded sessions, then Research Lab for the walkthrough below.
+
+1. In Research Lab → Overview choose azure_app1, play and scrub. Trace time advances independently of wall time. Compare the number ready with the number desired. A decision cannot repair a shortfall in the minute already served.
 2. In Forecasting Intelligence point out that each band belongs to a target three minutes after its issue time. Quantiles describe separate marginal probabilities. They give no simultaneous path guarantee.
 3. In Policy Comparison compare SafeQ with Readiness and Static. More reserve can reduce shortage while increasing allocation. In Experimental Research show the interval spanning zero for Readiness versus Reactive.
 4. In Model Laboratory compare lead times. Explain why a point prediction repeated across all quantiles has zero width. In Research Reports download aggregate JSON.

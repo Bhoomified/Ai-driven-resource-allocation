@@ -17,6 +17,17 @@ with sync_playwright() as pw:
             page.set_content(Path("results/phase3/dashboard.html").read_text())
         else:
             page.goto(url)
+        page.click("#play")
+        page.select_option("#trace", "azure_app4")
+        assert not page.locator("#ratio, #saved").count()
+        page.click('[data-go="pipeline"]')
+        page.select_option("#quantile", "95")
+        for key in ("overview", "resources", "forecast", "performance", "logs", "models", "bench"):
+            page.click(f'nav [data-go="{key}"]')
+        assert "600.5" in page.locator("#view").inner_text()
+        page.click('nav [data-go="research"]')
+        page.frame_locator("#lab").locator("#nav button").first.wait_for()
+        page = page.locator("#lab").element_handle().content_frame()
         assert page.locator("nav button").count() == 17
         page.select_option("#trace", "azure_app4")
         page.click("#theme")

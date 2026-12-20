@@ -10,6 +10,7 @@ Run:  uvicorn server:app --port 8000      then open http://localhost:8000
 
 from __future__ import annotations
 
+from typing import Literal
 import asyncio
 import json
 import math
@@ -58,7 +59,7 @@ class Observation(BaseModel):
 
 
 class Settings(BaseModel):
-    cost_ratio: float | None = None
+    quantile: Literal[75, 90, 95] | None = None
     speed: float | None = None
     trace: str | None = None
     paused: bool | None = None
@@ -75,7 +76,7 @@ def retrain_fn(y, ts):
 
 
 live_brain = Brain(retrain_fn=retrain_fn, forecaster=forecaster, capacity_per_pod=float(os.getenv("CAPACITY_PER_POD", "60")),
-                   cost_ratio=float(os.getenv("COST_RATIO", "9")), startup_minutes=int(os.getenv("STARTUP_MINUTES", "2")),
+                   startup_minutes=int(os.getenv("STARTUP_MINUTES", "2")),
                    min_pods=int(os.getenv("MIN_PODS", "1")), max_pods=int(os.getenv("MAX_PODS", "10")))
 
 
@@ -95,7 +96,8 @@ class Replay:
     def __init__(self):
         self.lock = threading.Lock()
         self.frames = deque(maxlen=6000)
-        self.speed, self.paused, self.cost_ratio = float(os.getenv("SPEED", "8")), False, 9.0
+        self.speed, self.paused = float(os.getenv("SPEED", "8")), False
+        self.quantile = 90
         self.trace = os.getenv("TRACE", "azure_app1")
         self.subscribers: list[asyncio.Queue] = []
         self.loop = None
@@ -107,30 +109,31 @@ class Replay:
         self.y, self.ts = y, ts
         start = sp["test"][0] - 1
         mu = ClusterEnv.mu_for_trace(y[sp["test"][0]:sp["test"][1]], CFG["sim"]["target_peak_pods"])
-        self.env_k = ClusterEnv(y, CFG, mu, self.cost_ratio, None, seed=0)
-        self.env_h = ClusterEnv(y, CFG, mu, self.cost_ratio, None, seed=0)
+        self.env_k = ClusterEnv(y, CFG, mu, None, None, seed=0)
+        self.env_h = ClusterEnv(y, CFG, mu, None, None, seed=0)
         # seed the online calibrator with the errors of the last day before the replay starts
         seed_o = np.arange(start - 1440, start - 10)
         Qs = forecaster.predict_batch(y, ts, seed_o)
         Ys = y[seed_o[:, None] + np.arange(1, 11)[None, :]]
-        self.brain = Brain(forecaster, mu, self.cost_ratio, CFG["sim"]["startup_minutes"], CFG["sim"]["min_pods"],
-                           CFG["sim"]["max_pods"], name=self.trace, init_scores=Ys[..., None] - Qs)
+        self.brain = Brain(forecaster, mu, startup_minutes=CFG["sim"]["startup_minutes"], min_pods=CFG["sim"]["min_pods"],
+                           max_pods=CFG["sim"]["max_pods"], name=self.trace, init_scores=Ys[..., None] - Qs)
+        self.brain.tau = self.quantile / 100
         for t in range(max(0, start - 3 * 1440), start):          # warm the brain's history (no decisions)
             self.brain.y.append(float(y[t])); self.brain.ts.append(ts[t])
         self.obs_k, self.obs_h = self.env_k.reset(start), self.env_h.reset(start)
         self.hpa = HPA(); self.hpa.reset()
         self.stop_at = sp["test"][1] - 2
-        self.tot = {"k_cost": 0.0, "h_cost": 0.0, "k_viol": 0, "h_viol": 0, "k_pm": 0, "h_pm": 0, "n": 0}
+        self.tot = {"k_viol": 0, "h_viol": 0, "k_pm": 0, "h_pm": 0, "n": 0}
         self.frames.clear()
         self.restart = False
 
     def tick(self):
         t = self.obs_k["t"]
         out = self.brain.step(self.ts[t], self.y[t], self.obs_k["target"])
-        self.obs_k, ck, ik = self.env_k.step(out["desired"])
-        self.obs_h, ch, ih = self.env_h.step(self.hpa.decide(self.obs_h))
+        self.obs_k, _, ik = self.env_k.step(out["desired"])
+        self.obs_h, _, ih = self.env_h.step(self.hpa.decide(self.obs_h))
         T = self.tot
-        T["k_cost"] += ck; T["h_cost"] += ch; T["k_viol"] += ik["violation"]; T["h_viol"] += ih["violation"]
+        T["k_viol"] += ik["violation"]; T["h_viol"] += ih["violation"]
         T["k_pm"] += ik["billed"]; T["h_pm"] += ih["billed"]; T["n"] += 1
         fc = out["forecast"] or {}
         frame = {
@@ -194,22 +197,21 @@ def history(n: int = 720):
 @app.get("/api/info")
 def info():
     lb = ROOT / "results" / "phase2" / "leaderboard.json"
-    return {"mode": MODE, "model": model_name, "trace": replay.trace, "speed": replay.speed, "cost_ratio": replay.cost_ratio,
+    return {"mode": MODE, "model": model_name, "trace": replay.trace, "speed": replay.speed, "quantile": replay.quantile,
             "traces": sorted(p.stem for p in DATA_DIR.glob("azure_app*.csv")),
             "leaderboard": json.loads(lb.read_text()) if lb.exists() else None}
 
 
 @app.post("/api/settings")
 def settings(s: Settings):
+    if s.quantile is not None:
+        replay.quantile = s.quantile
+        if hasattr(replay, "brain"):
+            replay.brain.tau = s.quantile / 100
     if s.speed:
         replay.speed = float(min(max(s.speed, 0.5), 120))
     if s.paused is not None:
         replay.paused = s.paused
-    if s.cost_ratio:
-        replay.cost_ratio = float(s.cost_ratio)
-        if hasattr(replay, "brain"):
-            replay.brain.set_cost_ratio(s.cost_ratio)
-            replay.env_k.c_u = replay.env_h.c_u = s.cost_ratio / replay.env_k.mu_safe
     if s.trace and s.trace != replay.trace:
         replay.trace, replay.restart = s.trace, True
     return info()

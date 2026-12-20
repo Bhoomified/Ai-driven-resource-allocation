@@ -2,6 +2,7 @@
 
 import json
 import pandas as pd
+from .console import render
 from .study import OUT, ROOT
 
 data = {
@@ -31,6 +32,5 @@ for path in sorted(OUT.glob("azure_app*/replay.csv")):
     )
 assert len(data["traces"]) == 5
 template = (ROOT / "phase3/index.html").read_text()
-(OUT / "dashboard.html").write_text(
-    template.replace("/*DATA*/", json.dumps(data, separators=(",", ":")))
-)
+research = template.replace("/*DATA*/", json.dumps(data, separators=(",", ":")))
+(OUT / "dashboard.html").write_text(render(research))

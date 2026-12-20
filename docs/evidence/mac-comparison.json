@@ -134,7 +134,24 @@
         360.62,
         1
       ]
-    ]
+    ],
+    "windows": {
+      "before": {
+        "attempts": 385,
+        "success": 384,
+        "p95_ms": 778.4
+      },
+      "burst": {
+        "attempts": 640,
+        "success": 640,
+        "p95_ms": 841.3
+      },
+      "after": {
+        "attempts": 88,
+        "success": 88,
+        "p95_ms": 332.6
+      }
+    }
   },
   "ridge": {
     "attempts": 1113,
@@ -271,7 +288,24 @@
         360.37,
         1
       ]
-    ]
+    ],
+    "windows": {
+      "before": {
+        "attempts": 385,
+        "success": 385,
+        "p95_ms": 225.0
+      },
+      "burst": {
+        "attempts": 640,
+        "success": 640,
+        "p95_ms": 747.2
+      },
+      "after": {
+        "attempts": 88,
+        "success": 88,
+        "p95_ms": 223.1
+      }
+    }
   },
   "baseline": {
     "source": "compare-20261220-221154-incomplete.zip",

@@ -6,7 +6,7 @@
 |Readiness has a lower mean shortage rate than Reactive|summary.csv and effects.csv, base|Descriptive, interval spans zero|
 |SafeQ uses additional reserve|runs.csv and effects.csv|Simulated pods|
 |Adaptive selection beats a fixed model consistently|sequence.csv|Unsupported|
-|The controller improves real tail latency|No paired cluster runs|Unverified|
+|The controller improves real tail latency|Separate sessions with pre-burst differences|Unverified|
 
 ## Extension evidence
 
@@ -17,4 +17,4 @@
 |Five storage engines accepted identical rows|database_benchmarks.csv, ingestion_latency.csv, query_latency.csv|Local short test, client reconnection|
 |Five service profiles passed 400 requests/s|profiles.csv, capacity.csv|Two-second steps, no saturation estimate|
 |Combined controller improves every workload|policies.csv, paired.csv|Unsupported|
-|Combined controller improves Kubernetes latency|No live run|Unsupported|
+|Combined controller improves Kubernetes latency|Only Ridge ran against HPA|Unsupported|

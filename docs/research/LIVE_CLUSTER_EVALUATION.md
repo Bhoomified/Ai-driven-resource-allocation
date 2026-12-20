@@ -1,4 +1,8 @@
-# Live validation status
+# Kubernetes evidence
+
+The [Mac experiment](../../MAC_VALIDATION.md#completed-mac-comparison-on-20-december-2026) compared CPU HPA and Ridge in separate sessions. The [window summaries](../evidence/mac-comparison.json) show that successful p95 differed before scale-out. This limits attribution. The combined simulation controller remains untested on Kubernetes.
+
+## Earlier cloud attempt
 
 Kind v0.27.0 rejected local cluster creation because the rootless Docker provider requires systemd Delegate=yes. Docker reported no cgroup driver. No cluster deployment, pod startup distributions, applied scaling actions, measured HPA comparison or simulation-to-cluster agreement was obtained.
 
