@@ -1,5 +1,7 @@
 # KubeCast research extension
 
+Open [KubeCast_Dashboard.html](KubeCast_Dashboard.html) from your local checkout to start the offline demo. On macOS, run `open KubeCast_Dashboard.html`. The dashboard uses the [ui/bhoomi design](https://github.com/Bhoomified/Ai-driven-resource-allocation/tree/502cadd9d337d4e47ef021d58cbcab45d8d7352d/system/dashboard) with Phase 3 results and direct quantile selection. Run `python -m phase3.export` to rebuild both the root file and the copy served by Docker.
+
 [Independent AWS validation and Docker evidence](docs/research/FOLLOWUP.md) · [Measurement tables](results/followup/)
 
 [Paper PDF](docs/research/draft/KubeCast.pdf) · [Editable paper](docs/research/draft/KubeCast.docx) · [Presentation](docs/research/draft/KubeCast.pptx) · [Reproduction](docs/research/RESEARCH_REPRODUCIBILITY_GUIDE.md) · [Reference evidence](results/extension/) · [Offline dashboard](results/phase3/dashboard.html)

@@ -33,4 +33,6 @@ for path in sorted(OUT.glob("azure_app*/replay.csv")):
 assert len(data["traces"]) == 5
 template = (ROOT / "phase3/index.html").read_text()
 research = template.replace("/*DATA*/", json.dumps(data, separators=(",", ":")))
-(OUT / "dashboard.html").write_text(render(research))
+dashboard = render(research)
+for output in (OUT / "dashboard.html", ROOT / "KubeCast_Dashboard.html"):
+    output.write_text(dashboard, encoding="utf-8")
