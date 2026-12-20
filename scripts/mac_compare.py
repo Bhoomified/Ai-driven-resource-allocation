@@ -147,13 +147,32 @@ def workload(out):
 
 
 def manifests(ns):
-    app = (ROOT / "deploy/20-app.yaml").read_text().replace("kubecast-demo", ns)
-    load = (ROOT / "deploy/50-loadgen.yaml").read_text().replace("kubecast-demo", ns)
+    def render(path, expected, image):
+        template = (ROOT / path).read_text()
+        field = "  namespace: kubecast-demo"
+        if template.splitlines().count(field) != expected:
+            raise ValueError(f"Unexpected namespaces in {path}")
+        if [
+            line.strip()
+            for line in template.splitlines()
+            if line.strip().startswith("image:")
+        ] != [f"image: {image}"]:
+            raise ValueError(f"Unexpected image in {path}")
+        return (
+            "\n".join(
+                f"  namespace: {ns}" if line == field else line
+                for line in template.splitlines()
+            )
+            + "\n"
+        )
+
+    app = render("deploy/20-app.yaml", 2, "kubecast-demo-app:dev")
+    load = render("deploy/50-loadgen.yaml", 1, "kubecast-loadgen:dev")
     load = load.replace(
         '"--scale=0.02"',
         f'"--scale=1", "--namespace={ns}", "--url=http://kubecast-app:8080"',
     )
-    if '--scale=1"' not in load or "kubecast-demo" in app + load:
+    if '--scale=1"' not in load:
         raise ValueError("Unexpected manifests")
     return app, load
 

@@ -16,7 +16,7 @@ def test_paired_trial(tmp_path, monkeypatch, policy):
         nonlocal i
         calls.append(a)
         if data:
-            assert "kubecast-demo" not in data
+            assert "namespace: kubecast-demo" not in data
         if "hpa" in a:
             return json.dumps(dict(status=dict(currentMetrics=[1])))
         if "get" in a:
@@ -119,3 +119,13 @@ def test_reload_only_missing(monkeypatch):
     ]
     m.preflight(lambda *args: json.dumps(dict(items=pods)))
     assert len(calls) == 2 and calls[-1][3] == "kubecast-loadgen:dev"
+
+
+@pytest.mark.parametrize("ns", ["kc-hpa-b4910572", "kc-ridge-12345678"])
+def test_namespace_preserves_images(ns):
+    app, load = m.manifests(ns)
+    assert app.splitlines().count(f"  namespace: {ns}") == 2
+    assert f"  namespace: {ns}" in load.splitlines()
+    assert "image: kubecast-demo-app:dev" in app
+    assert "image: kubecast-loadgen:dev" in load
+    assert f"--namespace={ns}" in load
