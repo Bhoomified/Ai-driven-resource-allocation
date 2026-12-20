@@ -29,6 +29,76 @@ def call(*args, data=None):
     ).stdout.strip()
 
 
+def repair_metrics(k):
+    """Local single-node kind only. Verify the node route before changing networking."""
+    node = "kubecast-lab-control-plane"
+    system = ("-n", "kube-system")
+    deploy = "deployment/metrics-server"
+    addresses = json.loads(k("get", "node", node, "-o", "json"))["status"]["addresses"]
+    ips = {a["address"] for a in addresses if a["type"] == "InternalIP"}
+    networks = json.loads(
+        call(
+            "docker", "inspect", "--format", "{{json .NetworkSettings.Networks}}", node
+        )
+    )
+    actual = {n["IPAddress"] for n in networks.values()}
+    print("Node IPs", ips, "Docker IPs", actual, flush=True)
+    if not ips.intersection(actual):
+        raise SystemExit(
+            "Node IP mismatch. No changes made. Check the kind Docker network."
+        )
+    try:
+        raw = k(
+            "get",
+            "--raw=/api/v1/nodes/" + node + "/proxy/metrics/resource",
+            "--request-timeout=12s",
+        )
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        raise SystemExit(
+            "API server cannot read kubelet metrics. No changes made. Check docker stats --no-stream."
+        ) from None
+    if "node_cpu_usage_seconds_total" not in raw:
+        raise SystemExit("No node CPU samples from kubelet. No changes made.")
+    print("Kubelet CPU samples available through API server", flush=True)
+    obj = json.loads(k(*system, "get", deploy, "-o", "json"))
+    spec = obj["spec"]["template"]["spec"]
+    if spec.get("hostNetwork"):
+        print("Already using node networking")
+        return
+    c = spec["containers"][0]
+    if (
+        len(spec["containers"]) != 1
+        or c["image"] != "registry.k8s.io/metrics-server/metrics-server:v0.8.0"
+        or "--secure-port=10250" not in c["args"]
+        or c["ports"][0]["name"] != "https"
+        or c["ports"][0]["containerPort"] != 10250
+    ):
+        raise SystemExit("Unexpected Metrics Server deployment. No changes made.")
+    base = "/spec/template/spec/"
+    changes = {
+        "hostNetwork": True,
+        "dnsPolicy": "ClusterFirstWithHostNet",
+        "containers/0/args/"
+        + str(c["args"].index("--secure-port=10250")): "--secure-port=10443",
+        "containers/0/ports/0/containerPort": 10443,
+        "containers/0/livenessProbe/timeoutSeconds": 5,
+        "containers/0/readinessProbe/timeoutSeconds": 5,
+    }
+    patch = [
+        dict(
+            op="test",
+            path="/metadata/resourceVersion",
+            value=obj["metadata"]["resourceVersion"],
+        )
+    ]
+    patch.extend(
+        dict(op="add", path=base + path, value=value) for path, value in changes.items()
+    )
+    print("Moving lab Metrics Server to node networking on port 10443", flush=True)
+    k(*system, "patch", deploy, "--type=json", "-p", json.dumps(patch))
+    k(*system, "rollout", "status", deploy, "--timeout=120s")
+
+
 def metrics(k, install):
     if not k(
         "get",
@@ -255,6 +325,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--install-metrics", action="store_true")
     parser.add_argument("--ridge-first", action="store_true")
+    parser.add_argument("--repair-metrics", action="store_true")
     args = parser.parse_args()
     os.environ["KIND_EXPERIMENTAL_PROVIDER"] = "docker"
     endpoint = call(
@@ -281,7 +352,26 @@ def main():
 
         if k("get", "nodes", "-o", "name") != "node/kubecast-lab-control-plane":
             raise SystemExit("Expected single-node kubecast-lab")
-        metrics(k, args.install_metrics)
+        try:
+            if args.repair_metrics:
+                try:
+                    k("top", "nodes", "--request-timeout=10s")
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                    repair_metrics(k)
+            metrics(k, args.install_metrics)
+            print(k("top", "nodes", "--request-timeout=15s"), flush=True)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            for command in [
+                ("get", "apiservice", "v1beta1.metrics.k8s.io"),
+                ("-n", "kube-system", "logs", "deployment/metrics-server", "--tail=8"),
+            ]:
+                try:
+                    print(k(*command, "--request-timeout=10s"))
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                    pass
+            raise SystemExit(
+                "Metrics unavailable. Comparison has not started."
+            ) from None
         out = ROOT / "results/runs" / time.strftime("compare-%Y%m%d-%H%M%S")
         out.mkdir(parents=True)
         counts = workload(out)

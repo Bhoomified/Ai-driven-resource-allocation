@@ -42,3 +42,43 @@ def test_paired_trial(tmp_path, monkeypatch, policy):
 def test_metrics_opt_in():
     with pytest.raises(RuntimeError, match="install-metrics"):
         m.metrics(lambda *args: "", False)
+
+
+@pytest.mark.parametrize("ip", ["172.20.0.2", "172.20.0.5"])
+def test_lab_metrics_repair(monkeypatch, ip):
+    monkeypatch.setattr(m, "call", lambda *a: json.dumps({"kind": {"IPAddress": ip}}))
+    changes = []
+
+    def k(*a):
+        if "node" in a:
+            return json.dumps(
+                {
+                    "status": {
+                        "addresses": [{"type": "InternalIP", "address": "172.20.0.2"}]
+                    }
+                }
+            )
+        if "get" in a and "deployment/metrics-server" in a:
+            c = dict(
+                image="registry.k8s.io/metrics-server/metrics-server:v0.8.0",
+                args=["--secure-port=10250"],
+                ports=[dict(name="https", containerPort=10250)],
+            )
+            return json.dumps(
+                dict(
+                    metadata=dict(resourceVersion="42"),
+                    spec=dict(template=dict(spec=dict(containers=[c]))),
+                )
+            )
+        if "patch" in a:
+            changes.extend(json.loads(a[-1]))
+        return "node_cpu_usage_seconds_total 1"
+
+    if ip.endswith(".5"):
+        with pytest.raises(SystemExit, match="mismatch"):
+            m.repair_metrics(k)
+        assert not changes
+    else:
+        m.repair_metrics(k)
+        assert changes[0]["op"] == "test"
+        assert {True, 10443, "--secure-port=10443"} <= {x["value"] for x in changes}
