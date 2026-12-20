@@ -183,6 +183,67 @@ def summarize(folder, counts, frames):
     )
 
 
+def diagnostics(k, ns, folder, error):
+    commands = [
+        ("-n", ns, "get", "deployment,rs,pods", "-o", "wide"),
+        ("-n", ns, "get", "events", "--sort-by=.metadata.creationTimestamp"),
+        ("-n", ns, "logs", "-l", "app=kubecast-app", "--tail=20"),
+        ("-n", "kube-system", "get", "pods"),
+        (
+            "-n",
+            "kube-system",
+            "get",
+            "lease",
+            "kube-controller-manager",
+            "kube-scheduler",
+            "-o",
+            "custom-columns=NAME:.metadata.name,RENEWED:.spec.renewTime",
+        ),
+        ("describe", "namespace", ns),
+    ]
+    with (folder / "diagnostics.txt").open("w") as report:
+        print(
+            time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), ns, error, file=report
+        )
+        for cmd in commands:
+            print(" ".join(cmd), file=report)
+            try:
+                value = k(*cmd, "--request-timeout=6s")
+                print(value, file=report)
+                if "events" in cmd or "deployment,rs,pods" in cmd:
+                    print(value[-1500:], flush=True)
+            except (OSError, subprocess.SubprocessError) as exc:
+                print(exc, file=report)
+
+
+def preflight(k):
+    print("Checking the lab control plane and local images", flush=True)
+    pods = json.loads(
+        k("-n", "kube-system", "get", "pods", "-o", "json", "--request-timeout=15s")
+    )["items"]
+    for prefix in ("kube-controller-manager-", "kube-scheduler-", "coredns-"):
+        if not any(
+            p["metadata"]["name"].startswith(prefix)
+            and any(
+                c["type"] == "Ready" and c["status"] == "True"
+                for c in p["status"].get("conditions", [])
+            )
+            for p in pods
+        ):
+            raise RuntimeError(prefix.rstrip("-") + " is not ready")
+    node = "kubecast-lab-control-plane"
+    images = json.loads(call("docker", "exec", node, "crictl", "images", "-o", "json"))
+    tags = {
+        t.split("/")[-1]
+        for image in images["images"]
+        for t in image.get("repoTags") or []
+    }
+    for tag in ("kubecast-demo-app:dev", "kubecast-loadgen:dev"):
+        if tag not in tags:
+            print("Reloading missing local image", tag, flush=True)
+            call("kind", "load", "docker-image", tag, "--name", "kubecast-lab")
+
+
 def trial(k, policy, folder, counts, trace):
     folder.mkdir()
     ns = "kc-" + policy + "-" + secrets.token_hex(4)
@@ -204,6 +265,7 @@ def trial(k, policy, folder, counts, trace):
             "loadgen-trace",
             "--from-file=trace.csv=" + str(trace),
         )
+        print("Waiting for the app deployment (up to 180s)", flush=True)
         run("rollout", "status", "deployment/" + APP, "--timeout=180s")
         if policy == "hpa":
             run(
@@ -316,9 +378,31 @@ def trial(k, policy, folder, counts, trace):
         ):
             raise RuntimeError("No CPU metrics during replay")
         return result
+    except Exception as exc:
+        print("Trial failed. Saving diagnostics before cleanup", flush=True)
+        diagnostics(k, ns, folder, exc)
+        raise
     finally:
+        failed = sys.exc_info()[0] is not None
         print("Removing temporary namespace", ns, flush=True)
-        k("delete", "namespace", ns, "--timeout=120s")
+        try:
+            k(
+                "delete",
+                "namespace",
+                ns,
+                "--ignore-not-found",
+                *(
+                    ["--wait=false", "--request-timeout=10s"]
+                    if failed
+                    else ["--timeout=120s"]
+                ),
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            (folder / "cleanup-error.txt").write_text(str(exc))
+            print("Check namespace cleanup:", ns, flush=True)
+            if not failed:
+                diagnostics(k, ns, folder, exc)
+                raise
 
 
 def main():
@@ -377,12 +461,19 @@ def main():
         counts = workload(out)
         results = {}
         try:
+            try:
+                preflight(k)
+            except (RuntimeError, subprocess.SubprocessError, OSError) as exc:
+                diagnostics(k, "kubecast-demo", out, exc)
+                raise
             for policy in ["ridge", "hpa"] if args.ridge_first else ["hpa", "ridge"]:
                 results[policy] = trial(
                     k, policy, out / policy, counts, out / "trace.csv"
                 )
                 (out / "summary.json").write_text(json.dumps(results, indent=2))
                 print(results[policy], flush=True)
+        except (RuntimeError, subprocess.SubprocessError, OSError) as exc:
+            raise SystemExit(f"Comparison stopped: {exc}") from None
         finally:
             suffix = "" if len(results) == 2 else "-incomplete"
             print(shutil.make_archive(str(out) + suffix, "zip", out))

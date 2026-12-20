@@ -82,3 +82,40 @@ def test_lab_metrics_repair(monkeypatch, ip):
         m.repair_metrics(k)
         assert changes[0]["op"] == "test"
         assert {True, 10443, "--secure-port=10443"} <= {x["value"] for x in changes}
+
+
+def test_rollout_diagnostics_before_cleanup(tmp_path):
+    calls = []
+
+    def fake(*args, **kwargs):
+        calls.append(args)
+        if "rollout" in args or "delete" in args:
+            raise m.subprocess.CalledProcessError(1, args)
+        return "FailedScheduling"
+
+    with pytest.raises(m.subprocess.CalledProcessError, match="rollout"):
+        m.trial(fake, "hpa", tmp_path / "hpa", [], tmp_path / "trace.csv")
+    assert "FailedScheduling" in (tmp_path / "hpa/diagnostics.txt").read_text()
+    assert "--wait=false" in calls[-1]
+    assert sum("create" in a for a in calls) == 3
+
+
+def test_reload_only_missing(monkeypatch):
+    calls = []
+
+    def fake(*args):
+        calls.append(args)
+        return json.dumps(
+            dict(images=[dict(repoTags=["docker.io/library/kubecast-demo-app:dev"])])
+        )
+
+    monkeypatch.setattr(m, "call", fake)
+    pods = [
+        dict(
+            metadata=dict(name=n),
+            status=dict(conditions=[dict(type="Ready", status="True")]),
+        )
+        for n in ("kube-controller-manager-lab", "kube-scheduler-lab", "coredns-abc")
+    ]
+    m.preflight(lambda *args: json.dumps(dict(items=pods)))
+    assert len(calls) == 2 and calls[-1][3] == "kubecast-loadgen:dev"
