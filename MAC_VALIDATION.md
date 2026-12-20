@@ -123,3 +123,16 @@ For an installed Metrics Server reporting repeated kubelet timeouts on kubecast-
 ### Resume after an interrupted Ridge trial
 
 The 20261220-221154 run recorded 1,112 HTTP successes in 1,113 attempts, 795.7 ms successful p95 and one peak ready replica for HPA. Ridge lost API connectivity after six frames, before forecasting. Keep the original archive. Run `caffeinate -i python3.11 scripts/mac_compare.py --resume-hpa results/runs/compare-20261220-221154-incomplete.zip` after the previous temporary namespace has been removed. This validates the trace, request counts, HPA observations and summary, skips Metrics Server setup, and starts a fresh Ridge trial. The combined archive records separate runs in baseline.json. Conditions may differ between sessions, so use this as a preliminary comparison.
+
+## Completed Mac comparison on 20 December 2026
+
+The [verified aggregates](docs/evidence/mac-comparison.json) cover two separate sessions on the same 24-step workload. Each controller recorded 1,113 requests and 25 replica samples. The initial Ridge metrics connection refusal recovered before sampling.
+
+| Controller | HTTP 200 | Successful p95 | Peak ready | Sampled ready replica-seconds |
+|---|---:|---:|---:|---:|
+| CPU HPA | 1,112 | 795.7 ms | 1 | 360.2 |
+| Ridge | 1,113 | 600.5 ms | 2 | 465.4 |
+
+![Successful request latency and replica readiness](docs/evidence/mac-comparison.png)
+
+Ridge recorded 24.5% lower successful p95 and 29.2% more sampled ready replica-seconds. The latency series shows per-step percentiles at nominal step ends. The replica series uses observed sample times. At 210.36 seconds, after the burst began, the observed rate of 5.53 requests/s already exceeded the policy capacity of 4. Both forecasts also exceeded capacity. The observed rate alone justified scale-out. This demonstrates applied scaling and subsequent scale-in. Repeated order-balanced runs and a rate-only control would be needed to isolate forecasting benefits.
