@@ -3,7 +3,3 @@ flake8>=7
 nbformat>=5
 nbclient>=0.10
 ipykernel>=6
-
--r phase3/requirements.txt
-httpx>=0.27,<0.29
-scikit-learn>=1.4
