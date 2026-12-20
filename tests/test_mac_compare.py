@@ -129,3 +129,40 @@ def test_namespace_preserves_images(ns):
     assert "image: kubecast-demo-app:dev" in app
     assert "image: kubecast-loadgen:dev" in load
     assert f"--namespace={ns}" in load
+
+
+def test_resume_hpa(tmp_path):
+    import zipfile
+
+    source = tmp_path / "old.zip"
+    (tmp_path / "trace.csv").write_text("trace")
+    frames = [
+        dict(elapsed=i, ready=1, current=1, hpa=dict(currentMetrics=[1]))
+        for i in range(3)
+    ]
+    with zipfile.ZipFile(source, "w") as z:
+        z.writestr("trace.csv", "trace")
+        z.writestr("hpa/frames.json", json.dumps(frames))
+        z.writestr("hpa/requests.csv", "step,status,latency_ms\n0,200,30\n")
+        z.writestr(
+            "summary.json",
+            json.dumps(
+                dict(
+                    hpa=dict(
+                        attempts=1,
+                        successful=1,
+                        failed=0,
+                        peak_requested=1,
+                        peak_ready=1,
+                        p95_success_ms=30,
+                        sampled_ready_replica_seconds=2,
+                    )
+                )
+            ),
+        )
+        z.writestr("ridge/frames.json", "discard")
+    assert m.restore_hpa(source, tmp_path, [1])["successful"] == 1
+    assert not (tmp_path / "ridge").exists()
+    (tmp_path / "trace.csv").write_text("other")
+    with pytest.raises(ValueError, match="workload"):
+        m.restore_hpa(source, tmp_path, [1])

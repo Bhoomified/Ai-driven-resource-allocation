@@ -263,6 +263,51 @@ def preflight(k):
             call("kind", "load", "docker-image", tag, "--name", "kubecast-lab")
 
 
+def restore_hpa(source, out, counts):
+    """Copy only validated baseline files into a new run."""
+    import zipfile
+
+    folder = out / "hpa"
+    with zipfile.ZipFile(source) as archive:
+
+        def read(name):
+            if archive.getinfo(name).file_size > 2_000_000:
+                raise ValueError("Oversized baseline file")
+            return archive.read(name)
+
+        if read("trace.csv") != (out / "trace.csv").read_bytes():
+            raise ValueError("Baseline workload differs")
+        frames = json.loads(read("hpa/frames.json"))
+        if not frames or not any(f["hpa"].get("currentMetrics") for f in frames[2:]):
+            raise ValueError("No HPA metrics")
+        folder.mkdir()
+        for name in ("requests.csv", "frames.json"):
+            (folder / name).write_bytes(read("hpa/" + name))
+        summary = summarize(folder, counts, frames)
+        if summary != json.loads(read("summary.json"))["hpa"]:
+            raise ValueError("Baseline summary mismatch")
+    (out / "baseline.json").write_text(
+        json.dumps(dict(source=source.name, separate_runs=True))
+    )
+    return summary
+
+
+def sample(run, *args):
+    """Retry transient reads only. Never retry a scale write."""
+    for attempt in range(3):
+        try:
+            return (
+                run(*args, "--request-timeout=5s")
+                if args[0] != "exec"
+                else run("--request-timeout=5s", *args)
+            )
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            if attempt == 2:
+                raise
+            print("Retrying Kubernetes read", args[0], flush=True)
+            time.sleep(1)
+
+
 def trial(k, policy, folder, counts, trace):
     folder.mkdir()
     ns = "kc-" + policy + "-" + secrets.token_hex(4)
@@ -343,9 +388,11 @@ def trial(k, policy, folder, counts, trace):
         start = time.monotonic()
         for i in range(32):
             time.sleep(max(0, start + i * 15 - time.monotonic()))
-            sent = int(float(run("exec", "loadgen", "--", "python", "-c", read)))
+            sent = int(
+                float(sample(run, "exec", "loadgen", "--", "python", "-c", read))
+            )
             now = time.monotonic()
-            dep = json.loads(run("get", "deployment", APP, "-o", "json"))
+            dep = json.loads(sample(run, "get", "deployment", APP, "-o", "json"))
             current = dep["spec"]["replicas"]
             f = dict(
                 elapsed=round(now - start, 2),
@@ -374,7 +421,7 @@ def trial(k, policy, folder, counts, trace):
                 current,
                 flush=True,
             )
-            if "done, results in" in run("logs", "loadgen"):
+            if "done, results in" in sample(run, "logs", "loadgen"):
                 break
             target = f.get("shadow_desired")
             if target and target != current:
@@ -427,7 +474,9 @@ def trial(k, policy, folder, counts, trace):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--install-metrics", action="store_true")
-    parser.add_argument("--ridge-first", action="store_true")
+    order = parser.add_mutually_exclusive_group()
+    order.add_argument("--ridge-first", action="store_true")
+    order.add_argument("--resume-hpa", type=Path, metavar="ZIP")
     parser.add_argument("--repair-metrics", action="store_true")
     args = parser.parse_args()
     os.environ["KIND_EXPERIMENTAL_PROVIDER"] = "docker"
@@ -455,26 +504,40 @@ def main():
 
         if k("get", "nodes", "-o", "name") != "node/kubecast-lab-control-plane":
             raise SystemExit("Expected single-node kubecast-lab")
-        try:
-            if args.repair_metrics:
-                try:
-                    k("top", "nodes", "--request-timeout=10s")
-                except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-                    repair_metrics(k)
-            metrics(k, args.install_metrics)
-            print(k("top", "nodes", "--request-timeout=15s"), flush=True)
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            for command in [
-                ("get", "apiservice", "v1beta1.metrics.k8s.io"),
-                ("-n", "kube-system", "logs", "deployment/metrics-server", "--tail=8"),
-            ]:
-                try:
-                    print(k(*command, "--request-timeout=10s"))
-                except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-                    pass
-            raise SystemExit(
-                "Metrics unavailable. Comparison has not started."
-            ) from None
+        if args.resume_hpa:
+            pending = k("get", "namespaces", "-o", "name", "--request-timeout=10s")
+            for name in pending.splitlines():
+                if name.startswith(("namespace/kc-ridge-", "namespace/kc-hpa-")):
+                    raise SystemExit(
+                        f"Previous trial still present: {name}. Check cleanup before resuming."
+                    )
+        else:
+            try:
+                if args.repair_metrics:
+                    try:
+                        k("top", "nodes", "--request-timeout=10s")
+                    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                        repair_metrics(k)
+                metrics(k, args.install_metrics)
+                print(k("top", "nodes", "--request-timeout=15s"), flush=True)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                for command in [
+                    ("get", "apiservice", "v1beta1.metrics.k8s.io"),
+                    (
+                        "-n",
+                        "kube-system",
+                        "logs",
+                        "deployment/metrics-server",
+                        "--tail=8",
+                    ),
+                ]:
+                    try:
+                        print(k(*command, "--request-timeout=10s"))
+                    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                        pass
+                raise SystemExit(
+                    "Metrics unavailable. Comparison has not started."
+                ) from None
         out = ROOT / "results/runs" / time.strftime("compare-%Y%m%d-%H%M%S")
         out.mkdir(parents=True)
         counts = workload(out)
@@ -485,7 +548,12 @@ def main():
             except (RuntimeError, subprocess.SubprocessError, OSError) as exc:
                 diagnostics(k, "kubecast-demo", out, exc)
                 raise
-            for policy in ["ridge", "hpa"] if args.ridge_first else ["hpa", "ridge"]:
+            policies = ["ridge", "hpa"] if args.ridge_first else ["hpa", "ridge"]
+            if args.resume_hpa:
+                results["hpa"] = restore_hpa(args.resume_hpa, out, counts)
+                print("Verified HPA baseline. Running Ridge only.", flush=True)
+                policies = ["ridge"]
+            for policy in policies:
                 results[policy] = trial(
                     k, policy, out / policy, counts, out / "trace.csv"
                 )
