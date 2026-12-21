@@ -22,7 +22,7 @@ import pandas as pd
 
 
 class ClusterEnv:
-    def __init__(self, y: np.ndarray, cfg: dict, mu_safe: float, cost_ratio: float = 9.0,
+    def __init__(self, y: np.ndarray, cfg: dict, mu_safe: float, cost_ratio: float | None = 9.0,
                  forecasts: dict | None = None, seed: int = 0):
         s = cfg["sim"]
         self.y = y
@@ -36,7 +36,7 @@ class ClusterEnv:
         self.mu_s = mu_safe / self.u_safe
         self.min_pods, self.max_pods = s["min_pods"], s["max_pods"]
         self.r = cost_ratio
-        self.c_u = cost_ratio / mu_safe
+        self.c_u = None if cost_ratio is None else cost_ratio / mu_safe
         self.forecasts = forecasts or {}
         self.rng = np.random.default_rng(seed)
 
@@ -92,7 +92,7 @@ class ClusterEnv:
         slow = y * share
         info = {"t": self.t, "y": y, "ready": self.ready, "billed": self.billed(), "slow": slow,
                 "violation": bool(share > self.eps and y > 0), "changed": changed}
-        cost = self.billed() + self.c_u * slow
+        cost = None if self.c_u is None else self.billed() + self.c_u * slow
         return self.observe(), cost, info
 
 

@@ -1,0 +1,8 @@
+{
+  "expected": 590,
+  "recorded": 590,
+  "successful": 590,
+  "p95_success_ms": 282.3,
+  "observations": 20,
+  "shadow_recommendations": 20
+}

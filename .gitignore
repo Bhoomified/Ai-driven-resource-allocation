@@ -8,3 +8,5 @@ __pycache__/
 .env
 results/forecasts/*_full.parquet
 .DS_Store
+/results/phase3/azure_app*/
+/results/runs/

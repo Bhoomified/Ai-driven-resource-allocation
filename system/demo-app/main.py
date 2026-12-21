@@ -19,6 +19,7 @@ WORK_MS = float(os.getenv("WORK_MS", "60"))
 STARTUP_DELAY = float(os.getenv("STARTUP_DELAY", "20"))
 MAX_KB = 256
 
+RECEIVED = Counter("app_received_total", "Requests entering the application")
 REQUESTS = Counter("app_requests_total", "Handled requests", ["path", "status"])
 BYTES = Counter("app_response_bytes_total", "Bytes sent in response bodies")
 LATENCY = Histogram(
@@ -46,6 +47,7 @@ async def record(request: Request, call_next):
     path = request.url.path
     if path.startswith("/metrics") or path == "/healthz":
         return await call_next(request)
+    RECEIVED.inc()
     start = time.perf_counter()
     response = await call_next(request)
     LATENCY.observe(time.perf_counter() - start)

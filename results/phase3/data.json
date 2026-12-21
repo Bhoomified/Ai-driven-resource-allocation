@@ -1,0 +1,27 @@
+{
+  "azure_app0": {
+    "sha256": "b978a23ea8c07fafdd86cf7adb8c23e424d6d0e191f7d805e3ba5a4826caa440",
+    "capacity": 10099.025,
+    "zero_fraction": 0.0
+  },
+  "azure_app1": {
+    "sha256": "13ff1d88a7f2abebff5826374a08d06e577ddd3b69cd2aa8a7db6500fcf71a1a",
+    "capacity": 2425.60875,
+    "zero_fraction": 0.0
+  },
+  "azure_app2": {
+    "sha256": "c82074669a8a167e7d5d9475b9bdd01da2d46a40ab29ffb30e17576bb86bd4c1",
+    "capacity": 1022.75,
+    "zero_fraction": 0.0007936507936507937
+  },
+  "azure_app3": {
+    "sha256": "16484363824d02cadbddc0ba9a3cb6440a473a3c9ef5927c091eb59952bd62d7",
+    "capacity": 948.1599999999999,
+    "zero_fraction": 0.0
+  },
+  "azure_app4": {
+    "sha256": "d2fcdf735f3ddf60e37c53b7a7a0e620149b7d6c481bde318fa0b2210a5edfb7",
+    "capacity": 412.375,
+    "zero_fraction": 0.0
+  }
+}

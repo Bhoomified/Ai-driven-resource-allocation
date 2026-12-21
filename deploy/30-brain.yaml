@@ -23,7 +23,6 @@ spec:
           env:
             - {name: MODE, value: live}
             - {name: CAPACITY_PER_POD, value: "60"}     # requests per step one pod serves at 70% CPU (from profiling)
-            - {name: COST_RATIO, value: "9"}           # r = cost of an SLO miss / cost of an idle pod -> tau = 0.90
             - {name: STARTUP_MINUTES, value: "2"}
             - {name: MIN_PODS, value: "1"}
             - {name: MAX_PODS, value: "10"}

@@ -1,0 +1,114 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KubeCast · Research console</title>
+<style>
+*{box-sizing:border-box}body{--bg:#f3f6fa;--paper:white;--ink:#162a43;--muted:#50647a;--line:#dce4ee;--accent:#24579d;--ok:#087e76;margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui;display:grid;grid-template-columns:235px minmax(0,1fr)}
+body.dark{--bg:#111a26;--paper:#192637;--ink:#e0ebfb;--muted:#aebed1;--line:#32455c;--accent:#8dbbff;--ok:#51d6bc}
+aside{background:var(--paper);border-right:1px solid var(--line);padding:28px 16px;min-height:100vh}
+header,.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:20px}
+strong{font-size:23px;letter-spacing:-.8px}aside strong{display:block;margin:0 12px 32px}b{color:var(--ok)}button,select,a{cursor:pointer;color:var(--ink);background:var(--paper);padding:9px 13px;border:1px solid var(--line);border-radius:7px;font:inherit}nav button{display:block;border:0;text-align:left;width:100%;font-size:14px;margin:4px 0;color:var(--muted)}button:hover,button.active{color:white;background:#224e87}main{padding:30px 4vw;max-width:1500px;width:100%;margin:auto;margin-top:0}h1{letter-spacing:-1px;font-size:30px;margin-bottom:6px}p,small{color:var(--muted)}section,article{border:1px solid var(--line);background:var(--paper);border-radius:12px;padding:20px;margin:14px 0;overflow:auto}article{flex:1;min-width:130px}article strong{display:block}table{border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px;width:100%}td,th{text-align:right;padding:10px;white-space:nowrap;border-bottom:1px solid var(--line)}th{color:var(--muted)}svg{width:100%;display:block}input{flex:1;min-width:100px}span{font-size:12px;font-weight:700;letter-spacing:1px;color:var(--accent)}@media(max-width:800px){body{display:block}aside{min-height:auto;padding:10px}aside strong{margin:6px}nav{display:flex;overflow:auto}nav button{white-space:nowrap;width:auto}main{padding:14px}}
+body{font-family:Jakarta,sans-serif;--bg:#f4f5fa;--ink:#191923;--accent:#cf102e;--ok:#09775b;--muted:#636370}
+body.dark{--bg:#0b0609;--paper:#160b10;--line:#ff859425;--ink:#f9f5f4;--muted:#beabb3;--accent:#ff4567;--ok:#59dbae}
+button:hover,button.active{background:#d91942;color:white}button,select{font-family:inherit}main{min-width:0}section,article{border-radius:16px}
+</style>
+<aside><strong><b>◈</b> KubeCast</strong><nav id="nav"></nav></aside>
+<main><header><span id="source"></span><div class="row"><select aria-label="Application" id="trace"></select><button id="theme">Light / dark</button></div></header>
+<h1 id="title"></h1><div id="transport" class="row"><button id="play">Play</button><input aria-label="Replay minute" type="range" id="seek" min="0" max="4316" value="180"><output id="clock"></output></div><div id="view"></div></main>
+<script>
+const data=/*DATA*/, $=id=>document.getElementById(id)
+const pages=['Overview','Live Kubernetes Cluster','Workload Explorer','Forecasting Intelligence','Scaling Intelligence','Policy Comparison','Model Laboratory','Experimental Research','Drift and Reliability','Research Reports','Settings','Dataset Explorer','Database Laboratory','Application Workloads','Model Transfer','Research Comparison','AWS Validation']
+let awsLead=10,dataset=0,service='compute',setting='held-out',lead=10,engine='LightGBM',region=2019,tab='scaling'
+let page=0,playing=false,speed=1,cluster=null
+const fmt=x=>typeof x==='number'?x.toLocaleString('en',{maximumFractionDigits:5}):String(x)
+const escapeText=s=>fmt(s).replaceAll('&','&amp;').replaceAll('<','&lt;')
+function table(rows){return '<section><table><tr>'+Object.keys(rows[0]).map(k=>'<th>'+k.replaceAll('_',' ')+'</th>').join('')+'</tr>'+rows.map(r=>'<tr>'+Object.values(r).map(x=>'<td>'+escapeText(x)+'</td>').join('')+'</tr>').join('')+'</table></section>'}
+function cards(obj){return '<div class="row">'+Object.entries(obj).map(([k,v])=>'<article><small>'+k+'</small><strong>'+fmt(v)+'</strong></article>').join('')+'</div>'}
+function chart(rows,keys,label){
+ const colors=['var(--accent)','var(--ok)','#c27d22','#c15167'],top=Math.max(1,...rows.flatMap(r=>keys.map(k=>r[k])))
+ return '<section><strong>'+label+'</strong><p>'+keys.map((k,i)=>'<em style="color:'+colors[i]+'">● '+k+'</em>').join('　')+'</p><svg role="img" aria-label="'+label+'" viewBox="0 0 920 275">'+[0,.5,1].map(v=>'<path stroke="var(--line)" d="M85 '+(250-v*220)+'h825"/><text fill="var(--muted)" y="'+(255-v*220)+'">'+fmt(Number((top*v).toPrecision(3)))+'</text>').join('')+keys.map((k,i)=>'<polyline fill="none" stroke="'+colors[i]+'" stroke-width="2.5" points="'+rows.map((r,j)=>(85+j*825/Math.max(1,rows.length-1))+','+(250-220*r[k]/top)).join(' ')+'"/>').join('')+'</svg><small>'+rows[0].origin+' → '+rows.at(-1).origin+' · equally spaced samples</small></section>'
+}
+function select(label,values,value,action){
+ return '<label>'+label+' <select aria-label="'+label+'" onchange="'+action+';draw()">'+values.map(v=>'<option '+(v==value?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'
+}
+function explorer(){
+ const d=data.datasets[dataset]
+ const related=data.datasets.filter(x=>x.dataset===d.dataset)
+ return '<div class="row"><button onclick="dataset=(dataset+data.datasets.length-1)%data.datasets.length;draw()">← Previous</button><b>'+d.workload+'</b><button onclick="dataset=(dataset+1)%data.datasets.length;draw()">Next →</button></div>'+
+ cards({'Source':d.dataset,'Workloads':related.length,'Missing minutes':d.missing,'Idle fraction':d.idle})+
+ '<section>'+d.start+' – '+d.end+' · '+d.target+' per minute<br>Train days 1–9 · validation 10–11 · historical evaluation 12–14. Synthetic stress is excluded from forecast scoring.<p>Source fingerprint · '+d.source_hash+'</p></section>'+
+ table(related.map(({workload,minutes,mean,p99,idle,missing})=>({workload,minutes,mean,p99,idle,missing})))+
+ '<p>NASA and Alibaba downloads were denied. Google resource traces and live cluster measurements are unavailable.</p>'
+}
+function transferPanel(){
+ const rows=data.transfer.filter(x=>x.setting===setting && x.horizon===lead && (setting!=='within'||x.source===region))
+ const domain=setting==='within'?region:2019
+ const models=data.transfer.filter(x=>x.setting===setting&&x.source===domain&&x.model===engine)
+ const trials=data.trials.filter(x=>x.domain===domain&&x.h===lead&&x.model===engine)
+ const curves=data.curves.filter(x=>x.domain===domain&&x.h===lead)
+ const curve=curves.filter(x=>x.trial===0).map(x=>({...x,origin:'Epoch '+(x.epoch+1)}))
+ return '<div class="row">'+select('Protocol',['within','held-out','zero-shot','few-shot'],setting,'setting=this.value')+
+ (setting==='within'?select('Year',[2019,2021],region,'region=+this.value'):'')+
+ select('Lead (minutes)',[1,5,10,15,30],lead,'lead=+this.value')+
+ select('Inspect',['LightGBM','CatBoost','XGBoost','MLP'],engine,'engine=this.value')+'</div>'+
+ '<p>Mean over workloads · lower WAPE is better. Intervals use residual quantiles. Adaptive timing covers blending only.</p>'+
+ chart(models.map(x=>({...x,origin:x.horizon+' min'})),['wape'],engine+' · WAPE at 1, 5, 10, 15 and 30 minutes')+
+ table(rows.map(({model,wape,relative_mae,coverage80,train_s,inference_us,model_bytes})=>({model,wape,relative_mae,coverage80,train_s,inference_us,model_bytes})))+
+ '<h2>'+engine+' · validation trials</h2>'+table(trials)+(engine==='MLP'?chart(curve,['loss'],'Neural validation loss · trial 0'):'')
+}
+function aws(){
+ const rows=data.elb.filter(x=>x.horizon_minutes===awsLead)
+ const selected=rows.filter(x=>x.model==='MLP')
+ const percentages=Object.fromEntries(selected.map(r=>[r.protocol,(r.coverage80*100).toFixed(1)+'%']))
+ const blocks=data.blocks.filter(x=>x.horizon===awsLead)
+ return select('Forecast lead',[5,10,15,30],awsLead,'awsLead=+this.value')+
+ '<p>Minutes ahead · NAB load balancer · April 2014 · 4,032 five-minute observations. Windows crossing gaps excluded.</p>'+
+ '<h2>Neural forecast · 80% interval coverage</h2>'+cards(percentages)+
+ '<section>'+selected.map(r=>'<p>'+r.protocol+'</p><div style="height:16px;background:var(--line);position:relative"><div style="background:var(--ok);height:100%;width:'+100*r.coverage80+'%"></div><i style="position:absolute;left:80%;top:-4px;height:24px;border-left:2px solid var(--ink)"></i></div>').join('')+'<p>Vertical marks show nominal coverage. Few-shot calibration uses one day of local observations.</p></section>'+
+ table(rows.map(({protocol,model,n,wape,relative_mae,coverage80,width80})=>({protocol,model,n,wape,relative_mae,coverage80,width80})))+
+ '<h2>Paired block sensitivity</h2><p>Neural model minus its zero-shot result · descriptive 95% intervals. Differences are fractions.</p>'+table(blocks)
+}
+function research(){
+ const tabs=['scaling','paired','transfer','database_benchmarks','profiles']
+ return '<div class="row">'+tabs.map(t=>'<button class="'+(tab===t?'active':'')+'" onclick="tab=this.dataset.name;draw()" data-name="'+t+'">'+t.replace('_',' ')+'</button>').join('')+'</div>'+
+ '<p>Scaling and paired effects are simulated. Database and HTTP service measurements are local. Paired differences are Full minus baseline.</p>'+table(data[tab])
+}
+function draw(){
+ const name=$('trace').value,d=data.traces[name],i=+$('seek').value
+ $('seek').max=d.data.length-1
+ const rows=d.data.slice(Math.max(0,i-179),i+1).map(a=>Object.fromEntries(d.columns.map((k,j)=>[k,a[j]]))),r=rows.at(-1)
+ $('clock').textContent=r.origin
+ $('title').textContent=pages[page]
+ $('transport').style.display=[0,2,3,4,8].includes(page)?'flex':'none'
+ $('trace').hidden=page>=11||[1,5,7,9,10].includes(page)
+ $('source').textContent=page===1?'CLUSTER  /  '+(cluster?'PROMETHEUS':'UNAVAILABLE'):'PHASE 03  /  HISTORICAL REPLAY  ·  SIMULATION'
+ if(page>=11)$('source').textContent='DATA AND EXPERIMENTS  /  ARCHIVED RESULTS'
+ const panels=[
+ ()=>cards({'Trace requests / min':r.demand,'Ready pods':r.ready,'Pending pods':r.pending,'Desired pods':r.desired})+chart(rows,['demand'],'Azure Functions · requests / min')+'<p>Readiness controller · seed 0 · simulated startup 2–3 minutes. Desired replicas apply after the current observation.</p>',
+ ()=>cluster?'<p>Counter increases are estimates per interval. Timestamps are Unix seconds. The shadow target is advisory only. Null indicates unavailable data.</p>'+table(cluster.slice(-12).reverse().map(({timestamp,offered,received,completed,rpm,ready,current,desired,shadow_desired,p95_ms})=>({timestamp,offered,received,completed,rpm,ready,current,desired,shadow_desired,p95_ms}))):'<section>No fresh cluster data. Replay is never substituted for live measurements.</section>',
+ ()=>chart(rows,['demand'],'Observed trace demand')+table(rows.slice(-10).map(({origin,demand})=>({origin,demand}))),
+ ()=>chart(rows,['q10','q50','q90'],'Forecast by issue time · 3 minutes ahead')+'<p>Target '+r.target+' · requests per trace minute</p>'+cards({q10:r.q10,q50:r.q50,q90:r.q90,q98:r.q98}),
+ ()=>chart(rows,['ready','desired','pending'],'Replica lifecycle')+cards({'Allocated pods':r.allocated,'Shortfall (requests)':r.deficit}),
+ ()=>'<p>Mean over five applications and five delay seeds. Shortage is a fraction of minutes. Lower is better. Untrained uses the same guard as Readiness.</p>'+table(data.summary),
+ ()=>'<p>Historical evaluation by lead time in minutes. Persistence and Yesterday use point forecasts repeated across quantiles.</p>'+table(data.forecast.filter(x=>x.app===name))+'<h2>Sequence models · 10 minutes</h2>'+table(data.sequence.filter(x=>x.app===name)),
+ ()=>'<p>Readiness minus baseline · paired means with descriptive 95% application bootstrap intervals. Five applications only.</p>'+table(data.effects),
+ ()=>chart(rows,['deficit'],'Simulated unmet requests')+cards({'Shortage minutes in view':rows.filter(x=>x.deficit>0).length})+'<p>Capacity pressure alone does not establish distribution drift.</p>',
+ ()=>'<section>Download reproducible aggregate tables<br><br>'+['summary','forecast','effects'].map(k=>'<a download="'+k+'.json" href="data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(data[k]))+'">'+k+'</a>').join(' ')+'</section>',
+ ()=>'<section>Trace minutes per second <select aria-label="Playback speed" onchange="speed=+this.value">'+[1,4,12,60].map(v=>'<option '+(v===speed?'selected':'')+'>'+v+'</option>').join('')+'</select><p>Playback affects this browser only. Cluster controls are disabled.</p></section>'
+,explorer,
+ ()=>'<p>Local measurements · 1,200 records per engine · concurrent 60-row range aggregates. Client memory excludes database servers. File size applies to embedded stores.</p>'+table(data.database_benchmarks),
+ ()=>select('Service',['compute','postgres','mongo','redis','timescale'],service,'service=this.value')+'<p>Local HTTP workers · 2-second load steps. Database requests use 80% reads and 20% writes. Compute uses CPU work only. No cluster replicas were measured.</p>'+table(data.profiles.filter(x=>x.service===service))+
+ '<h2>Overload sweep</h2><p>Five-second steps · 16 concurrent sends. Client drops count toward failed offers. Latency includes queueing before dispatch.</p>'+table(data.sweep.filter(x=>x.service===service)),
+ transferPanel,research,aws
+ ]
+ $('view').innerHTML=panels[page]()
+}
+async function poll(){if(page!==1)return;try{const res=await fetch('/api/v1/cluster',{signal:AbortSignal.timeout(4000)});cluster=res.ok?await res.json():null}catch{cluster=null}if(page===1)draw()}
+function pause(){playing=false;$('play').textContent='Play'}
+for(const name of Object.keys(data.traces))$('trace').add(new Option(name,name))
+pages.forEach((p,i)=>{if(i===11){const group=document.createElement('span');group.textContent='DATA AND EXPERIMENTS';$('nav').append(group)}const b=document.createElement('button');b.textContent=p;b.onclick=()=>{pause();page=i;cluster=null;for(const x of $('nav').children)x.classList.toggle('active',x===b);draw();poll()};$('nav').append(b)})
+$('theme').onclick=()=>document.body.classList.toggle('dark')
+$('trace').onchange=$('seek').oninput=draw
+$('play').onclick=()=>{playing=!playing;$('play').textContent=playing?'Pause':'Play'}
+setInterval(()=>{if(playing){$('seek').value=+$('seek').value+speed;if($('seek').value===$('seek').max)pause();draw()}},1000)
+setInterval(poll,5000)
+$('nav').firstChild.click()
+</script></html>

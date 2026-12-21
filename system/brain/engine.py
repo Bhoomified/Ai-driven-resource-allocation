@@ -6,12 +6,12 @@ Every minute (one control step) it does Monitor -> Forecast -> Calibrate -> Plan
              or from the built-in replay when running the demo)
   Forecast   LightGBM v2 quantile model -> 6 quantiles for each of the next H minutes
   Calibrate  ACI (adaptive conformal) shifts the quantiles so coverage stays honest online
-  Plan       newsvendor rule: size for the tau* = r/(1+r) quantile of the peak over minutes d..H,
+  Plan       size for the 90th percentile of the peak over minutes d..H,
              never below what the current load needs; scale down slowly (down-guard)
   Learn      Page-Hinkley watches the 1-step error; an alarm schedules a background retrain
 
-The same class drives the live operator and the offline replay, so what the dashboard shows
-is exactly what the operator would do.
+This is the legacy LightGBM replay engine. The Phase 3 cluster API and Ridge
+comparison have separate control paths.
 """
 
 from __future__ import annotations
@@ -58,14 +58,14 @@ def load_forecaster(model_dir: str | None):
 
 
 class Brain:
-    def __init__(self, forecaster, capacity_per_pod: float, cost_ratio: float = 9.0, startup_minutes: int = 2,
+    def __init__(self, forecaster, capacity_per_pod: float, *, startup_minutes: int = 2,
                  min_pods: int = 1, max_pods: int = 20, aci_gamma: float = 0.005, init_scores=None,
                  ph_delta: float = 0.005, ph_lambda: float = 5.0, down_after: int = 3, name: str = "kubecast",
                  retrain_fn=None):
         self.fc, self.name = forecaster, name
         self.mu = float(capacity_per_pod)
         self.d, self.min, self.max = startup_minutes, min_pods, max_pods
-        self.set_cost_ratio(cost_ratio)
+        self.tau = 0.90
         self.aci = ACI(H, aci_gamma, 1440, init_scores)
         self.ph = PageHinkley(ph_delta, ph_lambda)
         self.down_after, self.down_streak = down_after, 0
@@ -75,11 +75,6 @@ class Brain:
         self.events = deque(maxlen=200)
         self.retrain_fn, self.retraining, self.retrains = retrain_fn, False, 0
         self.last = {}
-
-    # --- configuration ---------------------------------------------------------------
-    def set_cost_ratio(self, r: float):
-        self.r = float(r)
-        self.tau = self.r / (1 + self.r)
 
     def log(self, kind, msg, t=None):
         self.events.append({"t": t, "kind": kind, "msg": msg, "wall": time.time()})
@@ -109,7 +104,7 @@ class Brain:
             Qc = self.aci.calibrate(Qr)
             self.pending.append((Qr, Qc))
 
-        # Plan: newsvendor sizing with a reactive floor and a down-guard
+        # Plan: upper quantile sizing with a reactive floor and a down-guard
         need = math.ceil(requests / self.mu)
         if Qc is not None:
             qt = quantile_at(Qc, self.tau)
@@ -124,7 +119,7 @@ class Brain:
             self.log("scale", f"{self.current} -> {want} pods (tau={self.tau:.2f})", str(ts))
         self.current = want
         self.last = {
-            "ts": str(ts), "requests": float(requests), "desired": int(want), "tau": self.tau, "cost_ratio": self.r,
+            "ts": str(ts), "requests": float(requests), "desired": int(want), "tau": self.tau,
             "forecast": None if Qc is None else {f"q{int(q * 100)}": Qc[:, i].round(1).tolist() for i, q in enumerate(QUANTILES)},
             "aci_level_q90": float(self.aci.level[:, QUANTILES.index(0.9)].mean()),
             "retraining": self.retraining, "retrains": self.retrains,

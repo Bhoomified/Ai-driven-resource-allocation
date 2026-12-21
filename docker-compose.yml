@@ -3,5 +3,5 @@ services:
   brain:
     build: {context: ., dockerfile: system/brain/Dockerfile}
     image: kubecast-brain:dev
-    environment: {MODE: replay, TRACE: azure_app1, SPEED: "8"}
+    environment: {MODE: replay}
     ports: ["8000:8000"]
